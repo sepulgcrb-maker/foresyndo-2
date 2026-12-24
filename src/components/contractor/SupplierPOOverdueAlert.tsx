@@ -172,7 +172,7 @@ export const SupplierPOOverdueAlert: React.FC<SupplierPOOverdueAlertProps> = ({
     setSelectedPOForAction(item);
     const supName = item.supplier?.name || item.po.supplierName;
     const pic = item.supplier?.picName || 'Bapak/Ibu PIC Penjualan';
-    const contractorName = project.contractor || 'PT. GONG MBE LINK PAMUNGKAS';
+    const contractorName = project.contractor || 'PT. BUMI KARYA SARANAMAS';
 
     const defaultMsg = `Yth. ${pic} (${supName}),\n\nKami dari Kontraktor Pelaksana ${contractorName} untuk proyek *${project.name}*.\n\nMohon perhatian dan konfirmasi segera, Purchase Order material berikut telah *MELEWATI BATAS WAKTU ESTIMASI KEDATANGAN*:\n\n📋 *No. PO*: ${item.po.poNumber}\n📦 *Material*: ${item.po.materialItem}\n📊 *Volume*: ${item.po.quantity.toLocaleString('id-ID')} ${item.po.unit}\n📅 *Batas Estimasi Kedatangan*: ${item.deliveryDate} (*Terlambat ${item.diffDays} hari*)\n📍 *Lokasi Pengiriman*: ${project.location}\n\nKeterlambatan material ini berisiko memperlambat schedule fisik pekerjaan di lapangan. Mohon konfirmasi nomor Surat Jalan (DO) dan estimasi jam tiba armada pengiriman ke lokasi site hari ini.\n\nTerima kasih.\n*Site Manager / Tim Logistik Kontraktor*\n${activeUserName}`;
 

@@ -18,13 +18,13 @@ export const GanttChart: React.FC<GanttChartProps> = ({ workItems, project, onUp
     let startMs = project?.startDate ? new Date(project.startDate).getTime() : NaN;
     if (isNaN(startMs)) {
       const validStarts = workItems.map((w) => new Date(w.startDate).getTime()).filter((t) => !isNaN(t));
-      startMs = validStarts.length > 0 ? Math.min(...validStarts) : new Date('2026-09-01').getTime();
+      startMs = validStarts.length > 0 ? Math.min(...validStarts) : new Date('2027-01-05').getTime();
     }
 
     let endMs = project?.targetEndDate ? new Date(project.targetEndDate).getTime() : NaN;
     if (isNaN(endMs)) {
       const validEnds = workItems.map((w) => new Date(w.endDate).getTime()).filter((t) => !isNaN(t));
-      endMs = validEnds.length > 0 ? Math.max(...validEnds) : startMs + 273 * 86400000;
+      endMs = validEnds.length > 0 ? Math.max(...validEnds) : startMs + 365 * 86400000;
     }
 
     if (endMs <= startMs) {

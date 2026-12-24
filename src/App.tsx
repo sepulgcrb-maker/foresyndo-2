@@ -2023,7 +2023,7 @@ export default function App() {
 
       addAuditLog(
         'Audit RAB & Penerapan Progress 25%',
-        'Capaian fisik proyek disesuaikan ke target milestone 25.0% (Termin 1 - Rp 3.615.440.245) berdasarkan Audit RAB Resmi.'
+        'Capaian fisik proyek disesuaikan ke target milestone 25.0% (Termin 1 - Rp 5.595.127.842) berdasarkan Audit RAB Resmi.'
       );
     };
 
@@ -2037,7 +2037,8 @@ export default function App() {
       status: PaymentTerm['status'],
       paymentDate?: string,
       proofUrl?: string,
-      approvedBy?: string
+      approvedBy?: string,
+      paymentType?: PaymentTerm['paymentType']
     ) => {
       setPaymentTerms(
         (prev) =>
@@ -2048,6 +2049,9 @@ export default function App() {
                 ? {
                     ...t,
                     status,
+                    paymentType:
+                      paymentType ||
+                      t.paymentType,
                     paymentDate:
                       paymentDate ||
                       t.paymentDate,
@@ -2064,13 +2068,21 @@ export default function App() {
 
       addAuditLog(
         `Status Termin ${termNumber}: ${status}`,
-        `Pencairan Termin ${termNumber} diperbarui menjadi ${status}${
+        `Pencairan Termin ${termNumber}${paymentType ? ` [${paymentType}]` : ''} diperbarui menjadi ${status}${
           approvedBy
             ? ` (Approved: ${approvedBy})`
             : ''
         }`
       );
     };
+
+  const handleSwitchPaymentScheme = (newTerms: PaymentTerm[], schemeLabel: string) => {
+    setPaymentTerms(newTerms);
+    addAuditLog(
+      `Ubah Skema Pembayaran Termin`,
+      `Skema termin diubah ke "${schemeLabel}" (${newTerms.length} tahap) sesuai Draft Kontrak 001/SPK-KONS/FGI-BKS/XII/2026.`
+    );
+  };
 
   // ============================================================
   // DAILY LOG
@@ -3778,6 +3790,9 @@ export default function App() {
                   }
                   onUpdateTermStatus={
                     handleUpdateTermStatus
+                  }
+                  onSwitchPaymentScheme={
+                    handleSwitchPaymentScheme
                   }
                   onApplyProgress25={
                     handleApplyProgress25Percent

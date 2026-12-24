@@ -12,7 +12,7 @@ export function formatIDR(amount: number): string {
 }
 
 /**
- * Short currency format (e.g., Rp 14.4 M)
+ * Short currency format (e.g., Rp 22.4 M)
  */
 export function formatIDRShort(amount: number): string {
   if (amount >= 1000000000) {
@@ -71,7 +71,7 @@ export function calculateDeviation(realized: number, target: number): number {
 export function calculateProjectDuration(project: ProjectInfo) {
   const start = new Date(project.startDate).getTime();
   const end = new Date(project.targetEndDate).getTime();
-  const today = new Date('2026-08-31').getTime();
+  const today = Date.now();
 
   const totalDays = Math.max(1, Math.round((end - start) / (1000 * 3600 * 24)));
   
@@ -101,14 +101,27 @@ export function calculateProjectDuration(project: ProjectInfo) {
 export function calculateFinancialSummary(contractValue: number, terms: PaymentTerm[]) {
   const paidTerms = terms.filter((t) => t.status === 'Dibayar');
   const totalPaidGross = paidTerms.reduce((acc, t) => acc + t.grossValue, 0);
+  const totalDPDeducted = paidTerms.reduce((acc, t) => acc + (t.dpDeductionValue || 0), 0);
   const totalPaidNet = paidTerms.reduce((acc, t) => acc + t.netPayableValue, 0);
-  const totalRetentionHeld = paidTerms.reduce((acc, t) => acc + t.retentionValue, 0);
+  const retainedFromTerms = paidTerms.reduce((acc, t) => acc + (t.retentionValue || 0), 0);
+  const standaloneRetention = terms
+    .filter((t) => t.paymentType === 'Retensi' && t.status !== 'Dibayar')
+    .reduce((acc, t) => acc + t.grossValue, 0);
+  const totalRetentionHeld = retainedFromTerms > 0 ? retainedFromTerms : standaloneRetention;
 
-  const financialProgressPercent = Number(((totalPaidGross / contractValue) * 100).toFixed(1));
-  const remainingContractValue = contractValue - totalPaidGross;
+  const totalPaidEffective = paidTerms.reduce(
+    (acc, t) => acc + Math.max(0, t.grossValue - (t.dpDeductionValue || 0)),
+    0
+  );
+
+  const safeContract = contractValue > 0 ? contractValue : 1;
+  const financialProgressPercent = Number(((totalPaidNet / safeContract) * 100).toFixed(1));
+  const remainingContractValue = Math.max(0, contractValue - totalPaidNet);
 
   return {
     totalPaidGross,
+    totalPaidEffective,
+    totalDPDeducted,
     totalPaidNet,
     totalRetentionHeld,
     financialProgressPercent,
@@ -117,7 +130,7 @@ export function calculateFinancialSummary(contractValue: number, terms: PaymentT
 }
 
 /**
- * Generate weekly S-Curve data points for Recharts (Week 1 to Week 39)
+ * Generate weekly S-Curve data points for Recharts (Week 1 to Week 52 — 365 calendar days)
  */
 export function generateSCurveData(workItems: WorkItem[], projectStartDate?: string): SCurveDataPoint[] {
   const points: SCurveDataPoint[] = [];
@@ -133,24 +146,24 @@ export function generateSCurveData(workItems: WorkItem[], projectStartDate?: str
     startDate =
       validDates.length > 0 && !isNaN(new Date(validDates[0]).getTime())
         ? new Date(validDates[0])
-        : new Date('2026-09-01');
+        : new Date('2027-01-05');
   }
 
   const currentProgress = calculatePhysicalProgress(workItems);
   const isUnstarted = currentProgress === 0;
-  const currentWeekIndex = isUnstarted ? 0 : 28;
+  const currentWeekIndex = isUnstarted ? 0 : 26;
 
   let accumTarget = 0;
   let accumRealized = 0;
 
-  for (let week = 1; week <= 39; week++) {
+  for (let week = 1; week <= 52; week++) {
     const d = new Date(startDate);
     d.setDate(d.getDate() + (week - 1) * 7);
     const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
 
-    // Logistic S-Curve formula for planned target curve (0 to 100%)
-    const x = (week - 20) / 5;
-    const targetVal = 100 / (1 + Math.exp(-x));
+    // Logistic S-Curve formula for planned target curve (0 to 100% across 52 weeks)
+    const x = (week - 26.5) / 6.5;
+    const targetVal = week === 52 ? 100 : 100 / (1 + Math.exp(-x));
     accumTarget = Math.min(100, Math.max(0, Math.round(targetVal * 10) / 10));
 
     let realizedVal: number | undefined;

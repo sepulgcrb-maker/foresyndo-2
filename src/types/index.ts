@@ -102,9 +102,9 @@ export interface ProjectInfo {
   name: string;
   owner: string;
   location: string;
-  contractValue: number; // in IDR, e.g. 14406200000
-  startDate: string; // ISO date '2026-09-01'
-  targetEndDate: string; // ISO date '2027-06-01'
+  contractValue: number; // in IDR, e.g. 22380511369
+  startDate: string; // ISO date '2027-01-05'
+  targetEndDate: string; // ISO date '2028-01-05'
   status: 'Belum Mulai' | 'Perencanaan' | 'Berjalan' | 'Selesai' | 'Ditunda';
   logoUrl?: string;
   contractNumber: string;
@@ -189,15 +189,22 @@ export interface DailyLog {
   createdBy: string;
 }
 
+export type PaymentTermType = 'DP' | 'Progres' | 'Retensi';
+export type PaymentSchemeType = 'DP_PROGRES' | 'PROGRES_ONLY';
+
 export interface PaymentTerm {
-  termNumber: number; // 1 to 5
+  termNumber: number; // 1 to 7
   title: string;
-  targetProgressPercent: number; // 25, 50, 75, 100, retention
-  termValuePercent: number; // 25% or 5%
-  grossValue: number; // termValuePercent * totalContract
-  retentionPercent: number; // 5%
-  retentionValue: number; // 5% of grossValue
-  netPayableValue: number; // grossValue - retentionValue (or full retention release for term 5)
+  paymentType?: PaymentTermType;
+  paymentScheme?: PaymentSchemeType;
+  targetProgressPercent: number; // 0 (DP), 25, 50, 75, 85, 100
+  termValuePercent: number; // 25%, 10%, or 5%
+  grossValue: number; // nilai bruto termin
+  dpDeductionValue?: number; // potongan pengembalian uang muka (DP) per termin
+  retentionPercent: number; // 5% or 0%
+  retentionValue: number; // potongan retensi (0 jika retensi di pos terpisah)
+  netPayableValue: number; // grossValue - dpDeductionValue - retentionValue
+  bapReference?: string; // BAP Progres 1..5 / Jaminan Uang Muka / BAST 5
   status: 'Belum Dibayar' | 'Menunggu Approval' | 'Dibayar';
   paymentDate?: string;
   dueDate?: string; // Tanggal target jatuh tempo pembayaran
@@ -605,7 +612,7 @@ export interface SupplierPartner {
 
 export interface SupplierPurchaseOrder {
   id: string;
-  poNumber: string; // PO-GMP/2026/09-001
+  poNumber: string; // PO-BKS/2026/09-001
   supplierId: string;
   supplierName: string;
   date: string;
@@ -636,7 +643,7 @@ export type ContractorExpenseCategory =
 
 export interface ContractorTransaction {
   id: string;
-  transactionNumber: string; // TRX-GMP/2026/09-001
+  transactionNumber: string; // TRX-BKS/2026/09-001
   date: string;
   type: ContractorTransactionType;
   category: ContractorExpenseCategory;

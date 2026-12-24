@@ -16,6 +16,9 @@ import {
   Zap,
   Maximize2,
   Minimize2,
+  FileText,
+  ExternalLink,
+  X,
 } from 'lucide-react';
 import { ProjectInfo } from '../../types';
 
@@ -32,6 +35,7 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
   const [filter25Only, setFilter25Only] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showAllRows, setShowAllRows] = useState(true);
+  const [showPdfPreview, setShowPdfPreview] = useState(false);
 
   const [isUploading, setIsUploading] = useState(false);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
@@ -65,13 +69,20 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
     setTimeout(() => {
       setIsUploading(false);
       setUploadSuccessMessage(
-        `File "${file.name}" berhasil diunggah & disinkronkan. Seluruh 14 Sektor & 124 Sub-item RAB resmi teraudit telah aktif di sistem.`
+        `File "${file.name}" berhasil diunggah & disinkronkan. Seluruh ${rab.sectors.length} Sektor & ${rab.detailItems.length} Sub-item RAB resmi teraudit telah aktif di sistem.`
       );
     }, 1200);
   };
 
   const totalRABValue = rab.totalNominal;
+  const subtotalFisikValue = rab.subtotalFisik ?? rab.sectors.reduce((sum, s) => sum + s.budget, 0);
+  const ppnValue = rab.ppn11Percent ?? Math.round(subtotalFisikValue * 0.11);
+  const mkValue = rab.manajemenKonsultan4Percent ?? 0;
+  const subtotalFisikPct = totalRABValue > 0 ? (subtotalFisikValue / totalRABValue) * 100 : 0;
+  const ppnPct = totalRABValue > 0 ? (ppnValue / totalRABValue) * 100 : 0;
+  const mkPct = totalRABValue > 0 ? (mkValue / totalRABValue) * 100 : 0;
   const target25Value = totalRABValue * 0.25;
+  const sectorLabel = (s: RABSector) => (s.codePrefix ? `${s.codePrefix}` : `${s.sectorNumber}`);
 
   const filteredDetailItems = rab.detailItems.filter((item) => {
     const matchesSector = selectedSector === 'ALL' || item.sectorNumber === selectedSector;
@@ -98,14 +109,14 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
             <ShieldCheck className="w-7 h-7" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-black text-white">Dokumen RAB Resmi Teraudit (PDF Verified)</h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-lg font-black text-white">Dokumen RAB Resmi Teraudit (Value Engineering)</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-extrabold border border-emerald-500/20 flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" /> VERIFIED
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              Rencana Anggaran Biaya Definitif PT. FORESYNDO GLOBAL INDONESIA - {rab.contractNumber}
+              {rab.projectName} &bull; {rab.developer} &bull; {rab.contractNumber}
             </p>
           </div>
         </div>
@@ -133,6 +144,15 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
             >
               <Zap className="w-4 h-4" /> Terapkan Progres 25%
+            </button>
+          )}
+
+          {rab.sourcePdfUrl && (
+            <button
+              onClick={() => setShowPdfPreview(true)}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
+            >
+              <FileText className="w-4 h-4" /> Lihat PDF Asli
             </button>
           )}
 
@@ -218,7 +238,7 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
         {/* Title & Metadata Box */}
         <div className="text-center space-y-1 py-2">
           <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-wide uppercase">
-            RENCANA ANGGARAN BIAYA (RAB) &amp; AUDIT BOBOT PROGRES 25%
+            RENCANA ANGGARAN BIAYA (RAB) — VERSI VALUE ENGINEERING
           </h3>
           <p className="text-xs font-semibold text-slate-600">
             PROYEK: {rab.projectName.toUpperCase()}
@@ -226,43 +246,65 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
         </div>
 
         {/* Project Detail Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
           <div>
             <span className="text-[10px] text-slate-500 uppercase block font-semibold">Nomor Kontrak</span>
             <strong className="text-slate-800 font-mono">{rab.contractNumber}</strong>
           </div>
           <div>
-            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Tanggal Terbit</span>
+            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Tanggal Dokumen</span>
             <strong className="text-slate-800">{rab.issueDate}</strong>
           </div>
           <div>
-            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Subtotal Fisik Konstruksi</span>
-            <strong className="text-slate-900 font-mono">{formatIDR(rab.subtotalFisik || 13028613496)}</strong>
+            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Subtotal Fisik</span>
+            <strong className="text-slate-900 font-mono">{formatIDR(subtotalFisikValue)}</strong>
           </div>
           <div>
-            <span className="text-[10px] text-slate-500 uppercase block font-semibold">PPN Pajak 11%</span>
-            <strong className="text-slate-900 font-mono">{formatIDR(rab.ppn11Percent || 1433147485)}</strong>
+            <span className="text-[10px] text-slate-500 uppercase block font-semibold">PPN 11%</span>
+            <strong className="text-slate-900 font-mono">{formatIDR(ppnValue)}</strong>
           </div>
           <div>
-            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Total Nilai Kontrak Resmi</span>
+            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Manajemen Konsultan 4%</span>
+            <strong className="text-slate-900 font-mono">{formatIDR(mkValue)}</strong>
+          </div>
+          <div>
+            <span className="text-[10px] text-slate-500 uppercase block font-semibold">Total Nilai RAB Resmi</span>
             <strong className="text-orange-600 font-mono font-black">{formatIDR(totalRABValue)}</strong>
           </div>
         </div>
 
-        {/* SECTION 1: 14 SEKTOR REKAPITULASI */}
+        {/* Technical Basis Grid */}
+        {(rab.statusLabel || rab.roomBasis || rab.areaBasis) && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 px-3.5 py-2.5 rounded-xl bg-blue-50/70 border border-blue-200/80 text-xs">
+            <div>
+              <span className="text-[10px] text-blue-700 uppercase block font-semibold">Status RAB</span>
+              <strong className="text-slate-800">{rab.statusLabel || 'Budgetary / Value Engineering'}</strong>
+            </div>
+            <div>
+              <span className="text-[10px] text-blue-700 uppercase block font-semibold">Basis Kamar</span>
+              <strong className="text-slate-800">{rab.roomBasis || '-'}</strong>
+            </div>
+            <div>
+              <span className="text-[10px] text-blue-700 uppercase block font-semibold">Basis Luas</span>
+              <strong className="text-slate-800">{rab.areaBasis || '-'}</strong>
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 1: REKAPITULASI SEKTOR */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="font-black text-xs sm:text-sm text-slate-900 flex items-center gap-1.5 uppercase">
-              <Layers className="w-4 h-4 text-orange-600" /> REKAPITULASI 14 SEKTOR ANGGARAN PEKERJAAN
+              <Layers className="w-4 h-4 text-orange-600" /> REKAPITULASI {rab.sectors.length} SEKTOR ANGGARAN PEKERJAAN
             </h4>
-            <span className="text-xs text-slate-500 font-semibold">14 Sektor Pekerjaan</span>
+            <span className="text-xs text-slate-500 font-semibold">{rab.sectors.length} Sektor Pekerjaan</span>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                 <tr>
-                  <th className="p-2.5 text-center w-12">No</th>
+                  <th className="p-2.5 text-center w-16">Kode</th>
                   <th className="p-2.5">Uraian Sektor Pekerjaan</th>
                   <th className="p-2.5 text-right w-44">Anggaran Biaya (Rp)</th>
                   <th className="p-2.5 text-right w-24">Bobot (%)</th>
@@ -272,7 +314,9 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
               <tbody className="divide-y divide-slate-100 font-medium">
                 {rab.sectors.map((sector) => (
                   <tr key={sector.sectorNumber} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-2.5 text-center font-mono font-bold text-slate-500">{sector.sectorNumber}</td>
+                    <td className="p-2.5 text-center font-mono font-bold text-slate-600">
+                      {sectorLabel(sector)} ({sector.sectorNumber})
+                    </td>
                     <td className="p-2.5 font-semibold text-slate-800">{sector.name}</td>
                     <td className="p-2.5 text-right font-mono font-bold text-slate-700">{formatIDR(sector.budget)}</td>
                     <td className="p-2.5 text-right font-mono font-bold text-blue-700">{sector.percentage.toFixed(2)}%</td>
@@ -286,19 +330,33 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
               </tbody>
               <tfoot className="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300 divide-y divide-slate-200">
                 <tr>
-                  <td colSpan={2} className="p-2.5 text-right uppercase text-slate-700 font-bold">Subtotal Nilai Dasar Fisik (14 Sektor):</td>
-                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{formatIDR(rab.subtotalFisik || 13028613496)}</td>
-                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">90.09%</td>
-                  <td className="p-2.5 text-center"><span className="text-[10px] text-slate-500 font-semibold">14 Sektor</span></td>
+                  <td colSpan={2} className="p-2.5 text-right uppercase text-slate-700 font-bold">
+                    Subtotal Nilai Dasar Fisik ({rab.sectors.length} Sektor):
+                  </td>
+                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{formatIDR(subtotalFisikValue)}</td>
+                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{subtotalFisikPct.toFixed(2)}%</td>
+                  <td className="p-2.5 text-center">
+                    <span className="text-[10px] text-slate-500 font-semibold">{rab.sectors.length} Sektor</span>
+                  </td>
                 </tr>
                 <tr>
                   <td colSpan={2} className="p-2.5 text-right uppercase text-slate-700 font-bold">Pajak Pertambahan Nilai (PPN 11%):</td>
-                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{formatIDR(rab.ppn11Percent || 1433147485)}</td>
-                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">9.91%</td>
+                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{formatIDR(ppnValue)}</td>
+                  <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{ppnPct.toFixed(2)}%</td>
                   <td className="p-2.5 text-center"><span className="text-[10px] text-slate-500 font-semibold">PPN 11%</span></td>
                 </tr>
+                {mkValue > 0 && (
+                  <tr>
+                    <td colSpan={2} className="p-2.5 text-right uppercase text-slate-700 font-bold">Manajemen Konsultan (4%):</td>
+                    <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{formatIDR(mkValue)}</td>
+                    <td className="p-2.5 text-right font-mono text-slate-800 font-bold">{mkPct.toFixed(2)}%</td>
+                    <td className="p-2.5 text-center"><span className="text-[10px] text-slate-500 font-semibold">MK 4%</span></td>
+                  </tr>
+                )}
                 <tr className="bg-orange-50/80 text-orange-950 font-black text-[13px]">
-                  <td colSpan={2} className="p-2.5 text-right uppercase">Total Nilai Kontrak Resmi (Termasuk PPN 11%):</td>
+                  <td colSpan={2} className="p-2.5 text-right uppercase">
+                    Total Nilai RAB Resmi {mkValue > 0 ? '(Termasuk PPN 11% & MK 4%)' : '(Termasuk PPN 11%)'}:
+                  </td>
                   <td className="p-2.5 text-right font-mono text-blue-950">{formatIDR(totalRABValue)}</td>
                   <td className="p-2.5 text-right font-mono text-blue-950">100.00%</td>
                   <td className="p-2.5 text-center">
@@ -326,10 +384,10 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
                 onChange={(e) => setSelectedSector(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
                 className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
               >
-                <option value="ALL">Semua Sektor (1 - 14)</option>
+                <option value="ALL">Semua Sektor ({rab.sectors.length} Sektor)</option>
                 {rab.sectors.map((s) => (
                   <option key={s.sectorNumber} value={s.sectorNumber}>
-                    Sektor {s.sectorNumber}: {s.name}
+                    {sectorLabel(s)}. {s.name}
                   </option>
                 ))}
               </select>
@@ -386,11 +444,11 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
                 {filteredDetailItems.length > 0 ? (
-                  filteredDetailItems.map((item) => {
+                  filteredDetailItems.map((item, idx) => {
                     const is25 = item.targetProgress25Percent && item.targetProgress25Percent > 0;
                     return (
                       <tr
-                        key={item.code}
+                        key={`${item.code}-${idx}`}
                         className={`hover:bg-slate-50 transition-colors ${
                           is25 ? 'bg-orange-50/40' : ''
                         }`}
@@ -434,12 +492,17 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
         </div>
 
         {/* SECTION 3: Signatures & QR Code */}
-        <div className="pt-6 border-t-2 border-slate-200">
+        <div className="pt-6 border-t-2 border-slate-200 space-y-4">
+          {rab.locationDate && (
+            <p className="text-right text-xs font-semibold text-slate-700">{rab.locationDate}</p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col items-center text-center space-y-2">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">DIBUAT &amp; DIHITUNG OLEH:</span>
-              <span className="font-bold text-slate-900 text-sm">Tim Lead Estimator / QS Proyek</span>
-              <span className="text-xs text-slate-600">PT. GONG MBE LINK PAMUNGKAS</span>
+              <span className="text-[10px] font-bold text-slate-500 uppercase">KONTRAKTOR PELAKSANA:</span>
+              <span className="font-bold text-slate-900 text-sm">
+                {rab.contractorDirector || 'Ir. SUHADI'} (Direktur Utama)
+              </span>
+              <span className="text-xs text-slate-600">{rab.contractorName || 'PT. BUMI KARYA SARANAMAS'}</span>
               <div className="p-2 bg-white rounded-lg border border-slate-200 shadow-sm my-1">
                 <QRCodeSVG value={`FORESYNDO-RAB-SIGN:${rab.contractNumber}:${rab.estimatorSignatureId}`} size={64} level="M" />
               </div>
@@ -450,9 +513,11 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
             </div>
 
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col items-center text-center space-y-2">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">DIPERIKSA &amp; DISETUJUI OLEH:</span>
-              <span className="font-bold text-slate-900 text-sm">HASANUDIN (Direktur Utama)</span>
-              <span className="text-xs text-slate-600">PT. FORESYNDO GLOBAL INDONESIA</span>
+              <span className="text-[10px] font-bold text-slate-500 uppercase">PEMILIK PROYEK (OWNER):</span>
+              <span className="font-bold text-slate-900 text-sm">
+                {rab.ownerDirector || 'HASANUDIN'} (Direktur Utama)
+              </span>
+              <span className="text-xs text-slate-600">{rab.developer}</span>
               <div className="p-2 bg-white rounded-lg border border-slate-200 shadow-sm my-1">
                 <QRCodeSVG value={`FORESYNDO-RAB-SIGN:${rab.contractNumber}:${rab.pmSignatureId}`} size={64} level="M" />
               </div>
@@ -464,6 +529,51 @@ export const OfficialRABViewer: React.FC<OfficialRABViewerProps> = ({ onClose, o
           </div>
         </div>
       </div>
+
+      {/* Inline PDF Preview Modal */}
+      {showPdfPreview && rab.sourcePdfUrl && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-3 sm:p-6">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span className="text-xs sm:text-sm font-bold text-white truncate">
+                  PDF Asli RAB Value Engineering — {rab.projectName}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={rab.sourcePdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Tab Baru
+                </a>
+                <a
+                  href={rab.sourcePdfUrl}
+                  download
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 border border-slate-700"
+                >
+                  <Download className="w-3.5 h-3.5" /> Unduh
+                </a>
+                <button
+                  onClick={() => setShowPdfPreview(false)}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                  aria-label="Tutup pratinjau PDF"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={rab.sourcePdfUrl}
+              title="PDF Asli RAB Value Engineering"
+              className="w-full flex-1 bg-white"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

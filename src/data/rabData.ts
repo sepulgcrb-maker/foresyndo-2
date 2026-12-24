@@ -7,8 +7,8 @@ export interface RABDetailItem {
   unit: string;
   unitPrice: number;
   totalPrice: number;
-  bobotPercent: number; // Persentase bobot terhadap total kontrak (Rp 14.461.760.981)
-  bobotFisikPercent?: number; // Persentase bobot terhadap biaya fisik langsung (Rp 13.028.613.496)
+  bobotPercent: number; // Persentase bobot terhadap total kontrak (Rp 22.380.511.369)
+  bobotFisikPercent?: number; // Persentase bobot terhadap biaya fisik langsung (Rp 19.461.314.234)
   targetProgress25Percent?: number; // Capaian % pada milestone 25% (Termin 1)
   notes?: string;
 }
@@ -1491,16 +1491,16 @@ export const RAB_SECTORS: RABSector[] = [
 
 export const OFFICIAL_RAB_DOCUMENT: OfficialRABDocument = {
   projectName: 'Pembangunan Gedung 7 Lantai (Foresyndo 2)',
-  contractNumber: 'PR-2026-FGI-004',
+  contractNumber: '001/SPK-KONS/FGI-BKS/XII/2026',
   auditLocation: 'Jatitujuh, Majalengka, Jawa Barat',
   developer: 'PT. FORESYNDO GLOBAL INDONESIA',
   issueDate: '19/06/2026',
   tolerance: '± 5.0% APBD/RAB Sektoral',
   npwp: '03.111.442.1-411.000',
   nib: '9120003482711',
-  subtotalFisik: 13028613496,
-  ppn11Percent: 1433147485,
-  totalNominal: 14461760981,
+  subtotalFisik: 19461314234,
+  ppn11Percent: 2140744566,
+  totalNominal: 22380511369,
   sectors: RAB_SECTORS,
   detailItems: DETAILED_RAB_ITEMS,
   estimatorSignatureId: 'EST-RABID-WZWY2',

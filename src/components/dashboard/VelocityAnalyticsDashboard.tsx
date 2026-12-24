@@ -67,8 +67,8 @@ export const VelocityAnalyticsDashboard: React.FC<VelocityAnalyticsDashboardProp
   const remainingProgress = Math.max(0, 100 - physicalProgress);
 
   // Base date (system current or reference timeline)
-  const todayRef = useMemo(() => new Date('2026-08-31'), []);
-  const plannedEndDate = useMemo(() => new Date(project.targetEndDate || '2027-06-01'), [project.targetEndDate]);
+  const todayRef = useMemo(() => new Date(project.startDate || '2027-01-05'), [project.startDate]);
+  const plannedEndDate = useMemo(() => new Date(project.targetEndDate || '2028-01-05'), [project.targetEndDate]);
 
   // Daily velocity calculations
   // 1. Overall cumulative daily velocity

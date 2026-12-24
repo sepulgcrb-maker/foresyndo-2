@@ -1373,7 +1373,7 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                     PROYEK PEMBANGUNAN GEDUNG FORESYNDO 2
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Lokasi: Kec. Jatitujuh, Kabupaten Majalengka, Jawa Barat &bull; Nilai Kontrak: Rp 14.461.760.981
+                    Lokasi: Kec. Jatitujuh, Kabupaten Majalengka, Jawa Barat &bull; Nilai Kontrak: Rp 22.380.511.369
                   </div>
                 </div>
 
@@ -1446,7 +1446,7 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                         </div>
                       </div>
                       <div className="font-bold text-white text-xs">{project?.siteManager || 'EKO YULIANTO'}</div>
-                      <div className="text-[10px] text-slate-500">PT. GONG MBE LINK PAMUNGKAS</div>
+                      <div className="text-[10px] text-slate-500">PT. BUMI KARYA SARANAMAS</div>
                     </div>
                   </div>
                 </div>

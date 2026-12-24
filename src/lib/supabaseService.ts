@@ -22,6 +22,346 @@ import {
   StakeholderRoleProfile,
   StakeholderRoleKey,
 } from '../types';
+import { INITIAL_CALENDAR_EVENTS, INITIAL_WORK_ITEMS } from '../data/initialData';
+
+const OFFICIAL_CONTRACT_VALUE = 22380511369;
+const OFFICIAL_CONTRACT_NUMBER = '001/SPK-KONS/FGI-BKS/XII/2026';
+const OFFICIAL_CONTRACTOR_NAME = 'PT. BUMI KARYA SARANAMAS';
+const OFFICIAL_CONTRACTOR_DIRECTOR = 'Ir. SUHADI';
+const OFFICIAL_CONTRACTOR_ADDRESS = 'Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi';
+const OFFICIAL_START_DATE = '2027-01-05';
+const OFFICIAL_END_DATE = '2028-01-05';
+const OFFICIAL_TERMIN_GROSS_25 = 5595127842; // Math.round(22380511369 * 0.25)
+const OFFICIAL_TERMIN_RETENTION_5 = 279756392; // Math.round(5595127842 * 0.05)
+const OFFICIAL_TERMIN_NET_25 = 5315371450; // 5595127842 - 279756392
+const OFFICIAL_RETENTION_TERM_5 = 1119025568; // Math.round(22380511369 * 0.05)
+
+const LEGACY_CONTRACT_VALUES = new Set([14461760981, 14406200000]);
+const LEGACY_TERMIN_25_VALUES = new Set([3615440245, 3601550000]);
+const LEGACY_RETENTION_5_VALUES = new Set([723088049, 720310000]);
+
+function isLegacyContractorName(name?: string | null): boolean {
+  if (!name) return true;
+  const lower = name.toLowerCase();
+  return (
+    lower.includes('gong') ||
+    lower.includes('pamungkas') ||
+    /\bmbe\b/.test(lower) ||
+    /\bgmp\b/.test(lower) ||
+    lower.includes('pt.gmp') ||
+    lower.includes('foresyndo') ||
+    lower.includes('bangun cipta') ||
+    lower.includes('konstruksi nusantara')
+  );
+}
+
+function normalizeContractorName(name?: string | null): string {
+  return isLegacyContractorName(name) ? OFFICIAL_CONTRACTOR_NAME : String(name);
+}
+
+function normalizeContractorProfile(profile?: ProjectInfo['contractorProfile']): ProjectInfo['contractorProfile'] {
+  if (!profile) return profile;
+  const shouldUpdateCompany = isLegacyContractorName(profile.companyName);
+  const shouldUpdateDir =
+    !profile.management?.director ||
+    /rohman|priyambodo/i.test(profile.management.director);
+  const shouldUpdateAddr =
+    !profile.address || /bukit cimanggu|cibadak|tanah sereal/i.test(profile.address);
+  const shouldUpdateEmail = !profile.email || /pt\.gmp/i.test(profile.email);
+  const shouldUpdateWa = !profile.whatsapp || /8807\s*-\s*7097/.test(profile.whatsapp);
+  const shouldUpdateNpwp = !profile.npwp || profile.npwp.includes('61.289.845');
+  const shouldUpdateNib = !profile.nib || profile.nib.includes('1410220080338');
+  const shouldUpdateIujk = !profile.iujkNumber || profile.iujkNumber.includes('1410220080338');
+  return {
+    ...profile,
+    companyName: shouldUpdateCompany ? OFFICIAL_CONTRACTOR_NAME : profile.companyName,
+    brandName: isLegacyContractorName(profile.brandName) ? OFFICIAL_CONTRACTOR_NAME : profile.brandName,
+    address: shouldUpdateAddr ? OFFICIAL_CONTRACTOR_ADDRESS : profile.address,
+    email: shouldUpdateEmail ? '-' : profile.email,
+    whatsapp: shouldUpdateWa ? '-' : profile.whatsapp,
+    npwp: shouldUpdateNpwp ? '-' : profile.npwp,
+    nib: shouldUpdateNib ? '-' : profile.nib,
+    iujkNumber: shouldUpdateIujk ? '-' : profile.iujkNumber,
+    bankAccountHolder: isLegacyContractorName(profile.bankAccountHolder)
+      ? OFFICIAL_CONTRACTOR_NAME
+      : profile.bankAccountHolder,
+    notes: replaceLegacyContractText(profile.notes),
+    management: {
+      ...profile.management,
+      director: shouldUpdateDir ? OFFICIAL_CONTRACTOR_DIRECTOR : profile.management.director,
+    },
+  };
+}
+
+function replaceLegacyContractText(text: string | undefined): string {
+  if (!text) return '';
+  return text
+    .replace(/PT\.?\s*GONG\s+MBE\s+LINK\s+PAMUNGKAS/gi, OFFICIAL_CONTRACTOR_NAME)
+    .replace(/PT\.?\s*GONG\s+MBE\s+LINK/gi, OFFICIAL_CONTRACTOR_NAME)
+    .replace(/GONG\s+MBE\s+LINK\s+PAMUNGKAS/gi, OFFICIAL_CONTRACTOR_NAME)
+    .replace(/GONG\s+MBE/gi, OFFICIAL_CONTRACTOR_NAME)
+    .replace(/PT\.?\s*Konstruksi\s+Nusantara\s+Prima/gi, OFFICIAL_CONTRACTOR_NAME)
+    .replace(/Rohman\s+Priyambodo/gi, OFFICIAL_CONTRACTOR_DIRECTOR)
+    .replace(/Bukit\s+Cimanggu\s+City,\s*Jl\.\s*Raya\s+Baru\s+Ruko\s+No\.\s*5(,\s*Desa\s+Cibadak\s+Kec\.\s*Tanah\s+Sereal|,\s*Bogor)?/gi, OFFICIAL_CONTRACTOR_ADDRESS)
+    .replace(/pt\.gmp12@gmail\.com/gi, '-')
+    .replace(/61\.289\.845\.2-404\.000/g, '-')
+    .replace(/141022008033803380001/g, '-')
+    .replace(/1410220080338/g, '-')
+    .replace(/\+62\s*812\s*-\s*8807\s*-\s*7097/g, '-')
+    .replace(/PO-GMP\//gi, 'PO-BKS/')
+    .replace(/TRX-GMP\//gi, 'TRX-BKS/')
+    .replace(/LOK-GMP\//gi, 'LOK-BKS/')
+    .replace(/PR-2026-FGI-004/gi, OFFICIAL_CONTRACT_NUMBER)
+    .replace(/048\/SPK-FS\/V\/2025/gi, OFFICIAL_CONTRACT_NUMBER)
+    .replace(/Rp\s*14\.461\.760\.981/gi, 'Rp 22.380.511.369')
+    .replace(/Rp\s*14\.406\.200\.000/gi, 'Rp 22.380.511.369')
+    .replace(/Rp\s*13\.028\.613\.496/gi, 'Rp 19.461.314.234')
+    .replace(/Rp\s*1\.433\.147\.485/gi, 'Rp 2.140.744.566')
+    .replace(/Rp\s*3\.615\.440\.245/gi, 'Rp 5.595.127.842')
+    .replace(/Rp\s*3\.601\.550\.000/gi, 'Rp 5.595.127.842')
+    .replace(/Rp\s*3\.434\.668\.233/gi, 'Rp 5.315.371.450')
+    .replace(/Rp\s*180\.772\.012/gi, 'Rp 279.756.392')
+    .replace(/Rp\s*723\.088\.049/gi, 'Rp 1.119.025.568')
+    .replace(/Rp\s*720\.310\.000/gi, 'Rp 1.119.025.568');
+}
+
+function normalizeContractValue(rawVal: unknown): number {
+  const num = Number(rawVal);
+  if (!Number.isFinite(num) || num <= 0 || LEGACY_CONTRACT_VALUES.has(Math.round(num))) {
+    return OFFICIAL_CONTRACT_VALUE;
+  }
+  return num;
+}
+
+function normalizeLegacyPaymentTerm(term: PaymentTerm): PaymentTerm {
+  // Jangan timpa termin baru yang sudah memakai skema kontrak DP+Progres / Progres Murni
+  if (term.paymentScheme || term.paymentType) {
+    return term;
+  }
+  const roundedGross = Math.round(Number(term.grossValue || 0));
+  if (term.termNumber === 5 && (LEGACY_RETENTION_5_VALUES.has(roundedGross) || roundedGross === 0)) {
+    return {
+      ...term,
+      grossValue: OFFICIAL_RETENTION_TERM_5,
+      retentionPercent: 0,
+      retentionValue: 0,
+      netPayableValue: OFFICIAL_RETENTION_TERM_5,
+    };
+  }
+  if (term.termNumber >= 1 && term.termNumber <= 4 && (LEGACY_TERMIN_25_VALUES.has(roundedGross) || roundedGross === 0)) {
+    return {
+      ...term,
+      grossValue: OFFICIAL_TERMIN_GROSS_25,
+      retentionPercent: 5,
+      retentionValue: OFFICIAL_TERMIN_RETENTION_5,
+      netPayableValue: OFFICIAL_TERMIN_NET_25,
+    };
+  }
+  return term;
+}
+
+function isLegacyScheduleDate(d?: string | null, kind: 'start' | 'end' = 'start'): boolean {
+  if (!d) return true;
+  if (kind === 'start') {
+    return d === '2026-09-01' || d === '2026-01-05';
+  }
+  return d === '2027-06-01' || d === '2027-05-28' || d === '2027-01-05';
+}
+
+function normalizeTermDueDate(term: PaymentTerm): PaymentTerm {
+  const dpDueMap: Record<number, string> = {
+    1: '2027-01-12',
+    2: '2027-04-05',
+    3: '2027-07-05',
+    4: '2027-10-05',
+    5: '2027-11-15',
+    6: '2028-01-05',
+    7: '2028-07-03',
+  };
+  const progDueMap: Record<number, string> = {
+    1: '2027-04-05',
+    2: '2027-07-05',
+    3: '2027-10-05',
+    4: '2027-11-15',
+    5: '2028-01-05',
+    6: '2028-07-03',
+  };
+  const isLegacyDue =
+    !term.dueDate ||
+    term.dueDate.startsWith('2026-') ||
+    term.dueDate === '2027-01-05' ||
+    term.dueDate === '2027-07-04';
+  if (!isLegacyDue) return term;
+  const map = term.paymentScheme === 'PROGRES_ONLY' ? progDueMap : dpDueMap;
+  const mappedDue = map[term.termNumber];
+  return mappedDue ? { ...term, dueDate: mappedDue } : term;
+}
+
+function normalizeWorkItemsToOfficialRAB(items?: WorkItem[]): WorkItem[] | undefined {
+  if (!items || items.length === 0) return INITIAL_WORK_ITEMS.map((w) => ({ ...w }));
+  const hasLegacyItems =
+    items.some(
+      (w) =>
+        w.id === 'WI-10' ||
+        w.id === 'WI-11' ||
+        w.id === 'WI-14' ||
+        /kolam renang|pekerjaan cafe|sewa mobil crane/i.test(w.name) ||
+        w.volumeTarget === 229621500 ||
+        w.startDate?.startsWith('2026-')
+    );
+  if (!hasLegacyItems) return items;
+
+  const progressByNo = new Map<number, WorkItem>();
+  items.forEach((w) => progressByNo.set(w.no, w));
+
+  return INITIAL_WORK_ITEMS.map((official) => {
+    const prev = progressByNo.get(official.no);
+    if (!prev) return { ...official };
+    const realized = Number(prev.realizedProgressPercent || 0);
+    const target = Number(prev.targetProgressPercent || 0);
+    return {
+      ...official,
+      realizedProgressPercent: realized,
+      targetProgressPercent: target,
+      volumeRealized: realized > 0 ? Math.round((official.volumeTarget * realized) / 100) : 0,
+      status: prev.status || official.status,
+    };
+  });
+}
+
+function normalizeCalendarEvents(events?: CalendarEvent[]): CalendarEvent[] | undefined {
+  if (!events || events.length === 0) return INITIAL_CALENDAR_EVENTS.map((e) => ({ ...e }));
+  const hasLegacyDefaultDates = events.some(
+    (e) =>
+      (e.id === 'CAL-01' && (e.date === '2026-09-01' || e.date === '2026-01-05')) ||
+      (e.id === 'CAL-02' && e.date?.startsWith('2026-')) ||
+      (e.id === 'CAL-10' && e.date === '2027-05-15')
+  );
+  if (!hasLegacyDefaultDates) {
+    return events.map((ev) => ({
+      ...ev,
+      title: replaceLegacyContractText(ev.title),
+      description: replaceLegacyContractText(ev.description),
+    }));
+  }
+  const officialIds = new Set(INITIAL_CALENDAR_EVENTS.map((e) => e.id));
+  const customOnly = events
+    .filter((e) => !officialIds.has(e.id))
+    .map((ev) => ({
+      ...ev,
+      title: replaceLegacyContractText(ev.title),
+      description: replaceLegacyContractText(ev.description),
+    }));
+  return [...INITIAL_CALENDAR_EVENTS.map((e) => ({ ...e })), ...customOnly];
+}
+
+function normalizeLegacyPayload(payload: ProjectSyncPayload): ProjectSyncPayload {
+  const rawStart = payload.projectInfo?.startDate;
+  const rawEnd = payload.projectInfo?.targetEndDate;
+  const rawContractNo = payload.projectInfo?.contractNumber;
+  return {
+    ...payload,
+    projectInfo: {
+      ...payload.projectInfo,
+      contractValue: normalizeContractValue(payload.projectInfo?.contractValue),
+      contractor: normalizeContractorName(payload.projectInfo?.contractor),
+      contractorProfile: normalizeContractorProfile(payload.projectInfo?.contractorProfile),
+      contractNumber:
+        !rawContractNo || rawContractNo === 'PR-2026-FGI-004'
+          ? OFFICIAL_CONTRACT_NUMBER
+          : rawContractNo,
+      startDate: isLegacyScheduleDate(rawStart, 'start') ? OFFICIAL_START_DATE : String(rawStart),
+      targetEndDate: isLegacyScheduleDate(rawEnd, 'end') ? OFFICIAL_END_DATE : String(rawEnd),
+    },
+    workItems: normalizeWorkItemsToOfficialRAB(payload.workItems),
+    paymentTerms: payload.paymentTerms?.map((t) => normalizeTermDueDate(normalizeLegacyPaymentTerm(t))),
+    documents: (payload.documents || []).map((doc) => ({
+      ...doc,
+      title: replaceLegacyContractText(doc.title),
+      uploadedBy: replaceLegacyContractText(doc.uploadedBy),
+      description: replaceLegacyContractText(doc.description),
+      tags: Array.isArray(doc.tags) ? doc.tags.map((t) => replaceLegacyContractText(t)) : [],
+      reviewNotes: Array.isArray(doc.reviewNotes)
+        ? doc.reviewNotes.map((rn) => ({
+            ...rn,
+            comment: replaceLegacyContractText(rn.comment),
+            authorName: replaceLegacyContractText(rn.authorName),
+          }))
+        : doc.reviewNotes,
+      signatories: Array.isArray(doc.signatories)
+        ? doc.signatories.map((sig) => ({
+            ...sig,
+            name: replaceLegacyContractText(sig.name),
+          }))
+        : doc.signatories,
+    })),
+    materials: payload.materials?.map((m) => ({
+      ...m,
+      submittedBy: m.submittedBy ? replaceLegacyContractText(m.submittedBy) : m.submittedBy,
+      approvalNotes: m.approvalNotes ? replaceLegacyContractText(m.approvalNotes) : m.approvalNotes,
+    })),
+    calendarEvents: normalizeCalendarEvents(payload.calendarEvents),
+    notifications: payload.notifications?.map((n) => ({
+      ...n,
+      message: replaceLegacyContractText(n.message),
+      title: replaceLegacyContractText(n.title),
+      uploaderName: n.uploaderName ? replaceLegacyContractText(n.uploaderName) : n.uploaderName,
+    })),
+    auditLogs: payload.auditLogs?.map((log) => ({
+      ...log,
+      userName: replaceLegacyContractText(log.userName),
+      action: replaceLegacyContractText(log.action),
+      details: replaceLegacyContractText(log.details),
+    })),
+    purchaseOrders: payload.purchaseOrders?.map((po) => ({
+      ...po,
+      poNumber: replaceLegacyContractText(po.poNumber),
+      notes: po.notes ? replaceLegacyContractText(po.notes) : po.notes,
+      signedBy: replaceLegacyContractText(po.signedBy),
+    })),
+    contractorTransactions: payload.contractorTransactions?.map((tx) => {
+      const roundedAmount = Math.round(Number(tx.amount || 0));
+      const isLegacyDP = tx.category === 'Penerimaan Termin Owner' && LEGACY_TERMIN_25_VALUES.has(roundedAmount);
+      return {
+        ...tx,
+        transactionNumber: replaceLegacyContractText(tx.transactionNumber),
+        amount: isLegacyDP ? OFFICIAL_TERMIN_GROSS_25 : tx.amount,
+        description: replaceLegacyContractText(tx.description),
+        recipientOrPayer: replaceLegacyContractText(tx.recipientOrPayer),
+        approvedBy: replaceLegacyContractText(tx.approvedBy),
+        notes: replaceLegacyContractText(tx.notes),
+      };
+    }),
+    stakeholderProfiles: payload.stakeholderProfiles
+      ? (Object.fromEntries(
+          Object.entries(payload.stakeholderProfiles).map(([key, prof]) => {
+            if (!prof) return [key, prof];
+            if (key === 'Kontraktor' || key === 'Site Manager') {
+              return [
+                key,
+                {
+                  ...prof,
+                  company: normalizeContractorName(prof.company),
+                  personName: replaceLegacyContractText(prof.personName),
+                  skNumber: prof.skNumber ? replaceLegacyContractText(prof.skNumber) : prof.skNumber,
+                  email: prof.email && /pt\.gmp/i.test(prof.email) ? '-' : prof.email,
+                  phone: prof.phone && /8807\s*-\s*7097/.test(prof.phone) ? '-' : prof.phone,
+                },
+              ];
+            }
+            return [
+              key,
+              {
+                ...prof,
+                company: replaceLegacyContractText(prof.company),
+                personName: replaceLegacyContractText(prof.personName),
+              },
+            ];
+          })
+        ) as Record<StakeholderRoleKey, StakeholderRoleProfile>)
+      : payload.stakeholderProfiles,
+  };
+}
 
 export interface ProjectSyncPayload {
   projectId: string;
@@ -402,14 +742,14 @@ VALUES (
   'Pembangunan Gedung Kantor & Fasilitas Produksi Foresyndo 2',
   'FS-2025-002',
   'PT. FORESYNDO GLOBAL INDONESIA',
-  'PT. Konstruksi Nusantara Prima',
+  'PT. BUMI KARYA SARANAMAS',
   'PT. Mitra Cipta Engineering (Konsultan MK)',
   'Kecamatan Jatitujuh, Kabupaten Majalengka, Jawa Barat',
-  '048/SPK-FS/V/2025',
-  4850000000,
-  '2025-06-01',
-  '2025-11-15',
-  24,
+  '001/SPK-KONS/FGI-BKS/XII/2026',
+  22380511369,
+  '2027-01-05',
+  '2028-01-05',
+  52,
   'Berjalan',
   1
 )
@@ -1679,19 +2019,33 @@ export async function pullAllDataFromSupabase(
           : 'PT. FORESYNDO GLOBAL INDONESIA'
       ),
       location: String(rawProject.location || matchedProjectRow?.location || 'Jatitujuh, Majalengka, Jawa Barat'),
-      contractValue: Number(rawProject.contractValue ?? matchedProjectRow?.contract_value ?? 14461760981),
-      startDate: String(rawProject.startDate || matchedProjectRow?.start_date || '2026-09-01'),
-      targetEndDate: String(rawProject.targetEndDate || matchedProjectRow?.end_date || '2027-06-01'),
+      contractValue: normalizeContractValue(rawProject.contractValue ?? matchedProjectRow?.contract_value),
+      startDate: String(
+        !isLegacyScheduleDate(rawProject.startDate, 'start')
+          ? rawProject.startDate
+          : !isLegacyScheduleDate(matchedProjectRow?.start_date, 'start')
+          ? matchedProjectRow.start_date
+          : OFFICIAL_START_DATE
+      ),
+      targetEndDate: String(
+        !isLegacyScheduleDate(rawProject.targetEndDate, 'end')
+          ? rawProject.targetEndDate
+          : !isLegacyScheduleDate(matchedProjectRow?.end_date, 'end')
+          ? matchedProjectRow.end_date
+          : OFFICIAL_END_DATE
+      ),
       status: (rawProject.status || matchedProjectRow?.status || 'Belum Mulai') as any,
       logoUrl: String(rawProject.logoUrl || '/assets/logo.png'),
-      contractNumber: String(rawProject.contractNumber || matchedProjectRow?.contract_number || 'PR-2026-FGI-004'),
-      // Kontraktor Pelaksana: PT. GONG MBE LINK PAMUNGKAS (bukan Foresyndo yang merupakan Owner)
-      contractor: String(
-        rawProject.contractor && !rawProject.contractor.toLowerCase().includes('foresyndo')
-          ? rawProject.contractor
-          : matchedProjectRow?.contractor || 'PT. GONG MBE LINK PAMUNGKAS'
+      contractNumber: String(
+        rawProject.contractNumber && rawProject.contractNumber !== 'PR-2026-FGI-004'
+          ? rawProject.contractNumber
+          : matchedProjectRow?.contract_number && matchedProjectRow.contract_number !== 'PR-2026-FGI-004'
+          ? matchedProjectRow.contract_number
+          : OFFICIAL_CONTRACT_NUMBER
       ),
-      contractorProfile: rawProject.contractorProfile,
+      // Kontraktor Pelaksana: PT. BUMI KARYA SARANAMAS (sesuai SPK 001/SPK-KONS/FGI-BKS/XII/2026)
+      contractor: normalizeContractorName(rawProject.contractor || matchedProjectRow?.contractor),
+      contractorProfile: normalizeContractorProfile(rawProject.contractorProfile),
       // Direktur Utama Owner: HASANUDIN (bukan Rohman Priyambodo yang merupakan Direktur Kontraktor)
       director: String(
         rawProject.director &&
@@ -1720,8 +2074,8 @@ export async function pullAllDataFromSupabase(
         no,
         name: String(raw.name || row.name || `Sektor ${no}`),
         category: (raw.category || row.category || 'Persiapan') as CategoryPekerjaan,
-        startDate: String(raw.startDate || '2026-09-01'),
-        endDate: String(raw.endDate || '2027-06-01'),
+        startDate: String(raw.startDate || OFFICIAL_START_DATE),
+        endDate: String(raw.endDate || OFFICIAL_END_DATE),
         durationDays: Number(raw.durationDays ?? 30),
         bobotPercent: Number(row.weight ?? raw.bobotPercent ?? 0),
         targetProgressPercent: Number(raw.targetProgressPercent ?? 0),
@@ -1815,24 +2169,37 @@ export async function pullAllDataFromSupabase(
       };
     });
 
-    // 7. Payment Terms (5 terms)
+    // 7. Payment Terms (support DP + Progres 7 terms & Progres-only 6 terms)
     const paymentTerms: PaymentTerm[] = (paymentTermsRows || []).map((row: any) => {
       const raw = (row.raw_data || {}) as Partial<PaymentTerm>;
       const grossValue = Number(row.planned_amount ?? raw.grossValue ?? 0);
       const termValuePercent = Number(row.percentage ?? raw.termValuePercent ?? 0);
+      const dpDeductionValue = Number(raw.dpDeductionValue ?? 0);
       const retentionPercent = Number(raw.retentionPercent ?? 5);
-      const retentionValue = Number(raw.retentionValue ?? (grossValue * 0.05));
-      const netPayableValue = Number(raw.netPayableValue ?? (grossValue - retentionValue));
+      const retentionValue = Number(
+        raw.retentionValue !== undefined
+          ? raw.retentionValue
+          : (retentionPercent > 0 ? grossValue * (retentionPercent / 100) : 0)
+      );
+      const netPayableValue = Number(
+        raw.netPayableValue !== undefined
+          ? raw.netPayableValue
+          : Math.max(0, grossValue - dpDeductionValue - retentionValue)
+      );
 
       return {
         termNumber: Number(row.term_number ?? raw.termNumber ?? 1),
         title: String(raw.title || row.title || ''),
+        paymentType: raw.paymentType,
+        paymentScheme: raw.paymentScheme,
         targetProgressPercent: Number(row.target_progress ?? raw.targetProgressPercent ?? 0),
         termValuePercent,
         grossValue,
+        dpDeductionValue,
         retentionPercent,
         retentionValue,
         netPayableValue,
+        bapReference: raw.bapReference || undefined,
         status: (row.status || raw.status || 'Belum Dibayar') as any,
         paymentDate: raw.paymentDate || row.submission_date || undefined,
         dueDate: raw.dueDate || undefined,
@@ -1909,7 +2276,7 @@ export async function pullAllDataFromSupabase(
       syncedBy: validSnapshot?.synced_by || 'Supabase Direct Pull',
     };
 
-    return payload;
+    return normalizeLegacyPayload(payload);
   } catch (error: any) {
     console.warn('Supabase pullAllDataFromSupabase encountered direct fetch issue:', error?.message || error);
 
@@ -1921,7 +2288,7 @@ export async function pullAllDataFromSupabase(
           const json = await resp.json();
           if (json.success && json.data) {
             console.log('[SUPABASE] Successfully pulled project snapshot via server cloud bridge (source:', json.source, ')');
-            return json.data as ProjectSyncPayload;
+            return normalizeLegacyPayload(json.data as ProjectSyncPayload);
           }
         }
       }

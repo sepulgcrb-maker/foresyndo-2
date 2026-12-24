@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   CalendarEvent,
   CalendarEventType,
@@ -92,6 +92,15 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
     return isValid(pStart) ? pStart : new Date();
   });
 
+  // Sync displayed calendar month when project startDate updates (e.g. from cloud/settings)
+  useEffect(() => {
+    const pStart = parseISO(project.startDate);
+    if (isValid(pStart)) {
+      setCurrentMonthDate(pStart);
+      setSelectedDate(pStart);
+    }
+  }, [project.startDate]);
+
   // View Mode: 'month' (Grid) | 'agenda' (Chronological List) | 'timeline' (Milestones & Deadlines)
   const [viewMode, setViewMode] = useState<'month' | 'agenda' | 'timeline'>('month');
 
@@ -161,18 +170,19 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
 
     // Add Payment Term Deadlines & Approval Schedule
     paymentTerms.forEach((term) => {
-      // Estimate date based on project timeline phases if not explicit
-      let termDate = '2026-09-15';
-      if (term.termNumber === 1) termDate = '2026-09-15';
-      else if (term.termNumber === 2) termDate = '2026-10-25';
-      else if (term.termNumber === 3) termDate = '2026-12-10';
-      else if (term.termNumber === 4) termDate = '2027-02-28';
-      else if (term.termNumber === 5) termDate = '2027-05-30';
+      let fallbackDate = '2027-01-12';
+      if (term.termNumber === 1) fallbackDate = '2027-01-12';
+      else if (term.termNumber === 2) fallbackDate = '2027-04-05';
+      else if (term.termNumber === 3) fallbackDate = '2027-07-05';
+      else if (term.termNumber === 4) fallbackDate = '2027-10-05';
+      else if (term.termNumber === 5) fallbackDate = '2027-11-15';
+      else if (term.termNumber === 6) fallbackDate = '2028-01-05';
+      else if (term.termNumber === 7) fallbackDate = '2028-07-03';
 
       combined.push({
         id: `PAY-TERM-${term.termNumber}`,
         title: `Target Pembayaran: ${term.title}`,
-        date: term.paymentDate || termDate,
+        date: term.paymentDate || term.dueDate || fallbackDate,
         type: 'payment',
         status: term.status === 'Dibayar' ? 'Selesai' : term.status === 'Menunggu Approval' ? 'Kritis' : 'Mendatang',
         description: `Target pencairan Termin ${term.termNumber} (${term.termValuePercent}%) senilai ${formatIDR(term.netPayableValue)} pada bobot ${term.targetProgressPercent}%.`,

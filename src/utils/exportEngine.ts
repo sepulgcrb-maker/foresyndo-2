@@ -52,12 +52,12 @@ export function generateSCurvePDF(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
-  doc.text(project.contractor || 'PT. GONG MBE LINK PAMUNGKAS', 14, 11.5);
+  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 14, 11.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.text(`Kontraktor Pelaksana Konstruksi Gedung | Proyek: ${project.name}`, 14, 17);
-  doc.text(`Pemberi Tugas (Owner): ${project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'} | Kontrak: ${project.contractNumber || 'PR-2026-FGI-004'}`, 14, 22);
+  doc.text(`Pemberi Tugas (Owner): ${project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'} | Kontrak: ${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`, 14, 22);
 
   // Title
   doc.setTextColor(...navyColor);
@@ -333,7 +333,7 @@ export function generateTerminPDF(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
-  doc.text(project.contractor || 'PT. GONG MBE LINK PAMUNGKAS', 14, 11);
+  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 14, 11);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -377,9 +377,16 @@ export function generateTerminPDF(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.text(`Nama Proyek: ${project.name}`, 18, 55);
-  doc.text(`Kontraktor Pelaksana: ${project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}`, 18, 60);
+  doc.text(`Kontraktor Pelaksana: ${project.contractor || 'PT. BUMI KARYA SARANAMAS'}`, 18, 60);
   doc.text(`Pemilik (Owner): ${project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'}`, 18, 65);
-  doc.text(`Skema Termin: Setiap 25% Progres + Retensi 5% (Masa Pemeliharaan)`, 18, 70);
+  const hasDP = terms.some((t) => t.paymentType === 'DP');
+  doc.text(
+    hasDP
+      ? 'Skema Termin: DP 25% + Progres (25%/50%/75%/85%/100%) + Retensi 5%'
+      : 'Skema Termin: Progres (25%/50%/75%/85%/100%) + Retensi 5%',
+    18,
+    70
+  );
   doc.text(`Sisa Pembayaran: ${formatIDR(summary.remainingContractValue)}`, 18, 75);
 
   doc.setFont('helvetica', 'bold');
@@ -400,28 +407,30 @@ export function generateTerminPDF(
   doc.text('Rincian Jadwal, Nilai & Realisasi Pembayaran Termin:', 14, 88);
 
   const tableData = terms.map((t) => [
-    `T-${t.termNumber}\n${t.title}`,
-    `${t.targetProgressPercent}%\n(Realisasi: ${realizedFisik}%)`,
+    `T-${t.termNumber} (${t.paymentType || 'Progres'})\n${t.title}`,
+    t.paymentType === 'DP'
+      ? 'Jaminan DP\n(0%)'
+      : `${t.targetProgressPercent}%\n(Riil: ${realizedFisik}%)`,
     formatIDR(t.grossValue),
-    `-${formatIDR(t.retentionValue)}\n(5%)`,
+    (t.dpDeductionValue || 0) > 0 ? `-${formatIDR(t.dpDeductionValue || 0)}` : formatIDR(0),
+    t.retentionValue > 0 ? `-${formatIDR(t.retentionValue)}` : formatIDR(0),
     formatIDR(t.netPayableValue),
     t.status,
-    t.paymentDate ? `${t.paymentDate}\n${t.approvedBy || '-'}` : 'Belum Bayar',
-    t.notes || '-',
+    t.paymentDate ? `${t.paymentDate}\n${t.approvedBy || '-'}` : 'Belum Dibayar',
   ]);
 
   autoTable(doc, {
     startY: 92,
     head: [
       [
-        'Termin',
+        'Termin / Jenis',
         'Syarat Progres',
-        'Nilai Bruto (Rp)',
-        'Retensi 5% (Rp)',
+        'Bruto (Rp)',
+        'Potongan DP',
+        'Retensi (Rp)',
         'Netto Cair (Rp)',
         'Status',
         'Tgl & Otorisasi',
-        'Keterangan',
       ],
     ],
     body: tableData,
@@ -429,20 +438,20 @@ export function generateTerminPDF(
     headStyles: {
       fillColor: navyColor,
       textColor: 255,
-      fontSize: 7.5,
+      fontSize: 7,
       fontStyle: 'bold',
       halign: 'center',
     },
-    bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+    bodyStyles: { fontSize: 6.5, textColor: [30, 41, 59] },
     columnStyles: {
-      0: { cellWidth: 32, fontStyle: 'bold' },
-      1: { cellWidth: 22, halign: 'center' },
-      2: { cellWidth: 26, halign: 'right' },
-      3: { cellWidth: 24, halign: 'right', textColor: [147, 51, 234] },
-      4: { cellWidth: 28, halign: 'right', fontStyle: 'bold', textColor: [16, 140, 90] },
-      5: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
-      6: { cellWidth: 28, fontSize: 6.5 },
-      7: { cellWidth: 22, fontSize: 6.5 },
+      0: { cellWidth: 36, fontStyle: 'bold' },
+      1: { cellWidth: 20, halign: 'center' },
+      2: { cellWidth: 24, halign: 'right' },
+      3: { cellWidth: 22, halign: 'right', textColor: [14, 165, 233] },
+      4: { cellWidth: 20, halign: 'right', textColor: [147, 51, 234] },
+      5: { cellWidth: 24, halign: 'right', fontStyle: 'bold', textColor: [16, 140, 90] },
+      6: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+      7: { cellWidth: 18, fontSize: 6 },
     },
     didParseCell: function (data) {
       if (data.section === 'body' && data.column.index === 5) {
@@ -502,7 +511,7 @@ export function generateTerminPDF(
   doc.text(project.siteManager || 'EKO YULIANTO', 25, sigY + 22);
   doc.setFontSize(6.5);
   doc.setTextColor(...grayColor);
-  doc.text(project.contractor || 'PT. GONG MBE LINK PAMUNGKAS', 25, sigY + 25);
+  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 25, sigY + 25);
 
   // Right Signature - Direktur Owner
   doc.setFontSize(8);
@@ -588,7 +597,7 @@ export function generateTerminVoucherPDF(term: PaymentTerm, project: ProjectInfo
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(`Nama Proyek : ${project.name}`, 18, 66);
-  doc.text(`Nomor Kontrak : ${project.contractNumber || 'PR-2026-FGI-004'}`, 18, 72);
+  doc.text(`Nomor Kontrak : ${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`, 18, 72);
   doc.text(`Pemberi Tugas (Owner) : ${project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'}`, 18, 78);
   doc.text(`Bank / Rekening : PT Bank Mandiri (Persero) Tbk - Rek. 131-00-982341-9`, 18, 84);
   doc.text(`Keterangan Termin : ${term.title} (Target Progres Fisik: ${term.targetProgressPercent}%)`, 18, 90);
@@ -597,32 +606,46 @@ export function generateTerminVoucherPDF(term: PaymentTerm, project: ProjectInfo
 
   // Financial Breakdown Box
   doc.setFillColor(...navyColor);
-  doc.roundedRect(14, 114, pageWidth - 28, 50, 2, 2, 'F');
+  doc.roundedRect(14, 114, pageWidth - 28, 56, 2, 2, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text('RINCIAN PERHITUNGAN DANA TERMIN:', 20, 123);
+  doc.text(`RINCIAN PERHITUNGAN DANA TERMIN (${term.paymentType || 'Progres'}):`, 20, 123);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.text('1. Nilai Bruto Termin:', 20, 131);
+  doc.text(`1. Nilai Bruto Termin (${term.termValuePercent}%):`, 20, 131);
   doc.text(formatIDR(term.grossValue), pageWidth - 20, 131, { align: 'right' });
 
+  doc.setTextColor(125, 211, 252); // sky
+  doc.text('2. Potongan Pengembalian Uang Muka (DP):', 20, 138);
+  doc.text(
+    (term.dpDeductionValue || 0) > 0 ? `-${formatIDR(term.dpDeductionValue || 0)}` : formatIDR(0),
+    pageWidth - 20,
+    138,
+    { align: 'right' }
+  );
+
   doc.setTextColor(251, 146, 60); // orange
-  doc.text(`2. Potongan Retensi (${term.retentionPercent}% Masa Pemeliharaan):`, 20, 138);
-  doc.text(`-${formatIDR(term.retentionValue)}`, pageWidth - 20, 138, { align: 'right' });
+  doc.text(`3. Potongan Retensi (${term.retentionPercent}% Masa Pemeliharaan):`, 20, 145);
+  doc.text(
+    term.retentionValue > 0 ? `-${formatIDR(term.retentionValue)}` : formatIDR(0),
+    pageWidth - 20,
+    145,
+    { align: 'right' }
+  );
 
   // Divider
   doc.setDrawColor(255, 255, 255);
   doc.setLineWidth(0.3);
-  doc.line(20, 144, pageWidth - 20, 144);
+  doc.line(20, 151, pageWidth - 20, 151);
 
   doc.setTextColor(...emeraldColor);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('TOTAL NETTO DICAIRKAN / DITERIMA:', 20, 153);
-  doc.text(formatIDR(term.netPayableValue), pageWidth - 20, 153, { align: 'right' });
+  doc.text('TOTAL NETTO DICAIRKAN / DITERIMA:', 20, 160);
+  doc.text(formatIDR(term.netPayableValue), pageWidth - 20, 160, { align: 'right' });
 
   // Signatures
   const sigY = 180;
@@ -666,64 +689,84 @@ export function generateOfficialRABPDF(
   doc.setFillColor(...orangeColor);
   doc.rect(0, 26, pageWidth, 2, 'F');
 
+  const subtotalFisik = rabDoc.subtotalFisik ?? rabDoc.sectors.reduce((sum, s) => sum + s.budget, 0);
+  const ppn11 = rabDoc.ppn11Percent ?? Math.round(subtotalFisik * 0.11);
+  const mk4 = rabDoc.manajemenKonsultan4Percent ?? 0;
+  const grandTotal = rabDoc.totalNominal;
+  const rabContractor = rabDoc.contractorName || project?.contractor || 'PT. BUMI KARYA SARANAMAS';
+  const rabContractorDir = rabDoc.contractorDirector || 'Ir. SUHADI';
+  const rabOwner = rabDoc.developer || project?.owner || 'PT. FORESYNDO GLOBAL INDONESIA';
+  const rabOwnerDir = rabDoc.ownerDirector || project?.director || 'HASANUDIN';
+
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text(project?.contractor || 'PT. GONG MBE LINK PAMUNGKAS', 14, 11);
+  doc.text(rabOwner, 14, 11);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.text(`KONTRAKTOR PELAKSANA & ESTIMATOR | Pemilik Proyek (Owner): ${project?.owner || rabDoc.developer || 'PT. FORESYNDO GLOBAL INDONESIA'}`, 14, 16.5);
-  doc.text(`Proyek: ${project?.name || rabDoc.projectName} | Lokasi: ${project?.location || rabDoc.auditLocation}`, 14, 21.5);
+  doc.text(`KONTRAKTOR PELAKSANA: ${rabContractor} | Pemilik Proyek (Owner): ${rabOwner}`, 14, 16.5);
+  doc.text(`Proyek: ${rabDoc.projectName} | Lokasi: ${rabDoc.auditLocation}`, 14, 21.5);
 
   // Document Title
   doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12.5);
-  doc.text('RENCANA ANGGARAN BIAYA (RAB) PEMBANGUNAN GEDUNG', 14, 36);
+  doc.setFontSize(12);
+  doc.text('RENCANA ANGGARAN BIAYA (RAB) — VERSI VALUE ENGINEERING', 14, 36);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(...grayColor);
-  doc.text(`No. Dokumen: ${project?.contractNumber || rabDoc.contractNumber} / RAB-REV-02`, 14, 41);
-  doc.text(`Tanggal Audit: ${rabDoc.issueDate}`, pageWidth - 14, 41, { align: 'right' });
+  doc.text(`No. Dokumen: ${project?.contractNumber || rabDoc.contractNumber} | Status: ${rabDoc.statusLabel || 'Budgetary / Value Engineering'}`, 14, 41);
+  doc.text(rabDoc.locationDate || `Tanggal: ${rabDoc.issueDate}`, pageWidth - 14, 41, { align: 'right' });
 
   // RAB Meta Info Box
   doc.setFillColor(248, 250, 252);
-  doc.roundedRect(14, 45, pageWidth - 28, 22, 2, 2, 'F');
+  doc.roundedRect(14, 45, pageWidth - 28, 25, 2, 2, 'F');
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(14, 45, pageWidth - 28, 22, 2, 2, 'D');
+  doc.roundedRect(14, 45, pageWidth - 28, 25, 2, 2, 'D');
 
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.3);
   doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'bold');
-  doc.text(`Nama Proyek: ${project?.name || rabDoc.projectName}`, 18, 51);
-  doc.text(`Pengembang: ${project?.owner || rabDoc.developer}`, 18, 56);
-  doc.text(`Toleransi Biaya: ${rabDoc.tolerance}`, 18, 61);
+  doc.text(`Nama Proyek: ${rabDoc.projectName}`, 18, 50.5);
+  doc.text(`Pemilik Proyek: ${rabOwner}`, 18, 55.5);
+  doc.text(`Basis Kamar / Luas: ${rabDoc.roomBasis || '-'} | ${rabDoc.areaBasis || '-'}`, 18, 60.5);
+  doc.text(`Kontraktor Pelaksana: ${rabContractor}`, 18, 65.5);
 
-  doc.text(`Total Anggaran RAB: ${formatIDR(project?.contractValue || rabDoc.totalNominal)}`, 115, 51);
-  doc.text(`Jumlah Sektor: ${rabDoc.sectors.length} Sektor Utama`, 115, 56);
+  doc.text(`Subtotal Fisik: ${formatIDR(subtotalFisik)}`, 122, 50.5);
+  doc.text(`PPN 11%: ${formatIDR(ppn11)}`, 122, 55.5);
+  doc.text(`MK 4%: ${formatIDR(mk4)}`, 122, 60.5);
   doc.setTextColor(...emeraldColor);
-  doc.text('Status: TERVERIFIKASI 100% (AUDITED)', 115, 61);
+  doc.text(`TOTAL: ${formatIDR(grandTotal)}`, 122, 65.5);
 
   // Section 1: Rekapitulasi Sektoral
   doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text('I. REKAPITULASI BIAYA PER SEKTOR PEKERJAAN (14 SEKTOR):', 14, 73);
+  doc.text(`I. REKAPITULASI BIAYA PER SEKTOR PEKERJAAN (${rabDoc.sectors.length} SEKTOR):`, 14, 76);
 
   const sectorTableData = rabDoc.sectors.map((s) => [
-    `Sektor ${s.sectorNumber}`,
+    s.codePrefix ? `${s.codePrefix} (${s.sectorNumber})` : `Sektor ${s.sectorNumber}`,
     s.name,
     formatIDR(s.budget),
     `${s.percentage.toFixed(2)}%`,
   ]);
 
+  const sectorFootRows: string[][] = [
+    ['', `SUBTOTAL FISIK (${rabDoc.sectors.length} SEKTOR)`, formatIDR(subtotalFisik), `${((subtotalFisik / grandTotal) * 100).toFixed(2)}%`],
+    ['', 'PPN 11%', formatIDR(ppn11), `${((ppn11 / grandTotal) * 100).toFixed(2)}%`],
+  ];
+  if (mk4 > 0) {
+    sectorFootRows.push(['', 'MANAJEMEN KONSULTAN 4%', formatIDR(mk4), `${((mk4 / grandTotal) * 100).toFixed(2)}%`]);
+  }
+  sectorFootRows.push(['', 'GRAND TOTAL RAB RESMI', formatIDR(grandTotal), '100.00%']);
+
   autoTable(doc, {
-    startY: 76,
-    head: [['No. Sektor', 'Uraian Sektor Pekerjaan', 'Anggaran Sektoral (Rp)', 'Bobot (%)']],
+    startY: 79,
+    head: [['Kode / Sektor', 'Uraian Sektor Pekerjaan', 'Anggaran Sektoral (Rp)', 'Bobot (%)']],
     body: sectorTableData,
-    foot: [['', 'TOTAL ANGGARAN KESELURUHAN SEKTOR', formatIDR(rabDoc.totalNominal), '100.00%']],
+    foot: sectorFootRows,
     theme: 'grid',
     headStyles: {
       fillColor: navyColor,
@@ -788,7 +831,10 @@ export function generateOfficialRABPDF(
     ],
     body: detailTableData,
     foot: [
-      ['', '', `TOTAL NILAI KONTRAK RAB (${rabDoc.detailItems?.length || 40} ITEM)`, '', '', formatIDR(rabDoc.totalNominal), '100.00%', ''],
+      ['', '', `SUBTOTAL FISIK (${rabDoc.detailItems.length} ITEM)`, '', '', formatIDR(subtotalFisik), `${((subtotalFisik / grandTotal) * 100).toFixed(2)}%`, ''],
+      ['', '', 'PPN 11%', '', '', formatIDR(ppn11), `${((ppn11 / grandTotal) * 100).toFixed(2)}%`, ''],
+      ...(mk4 > 0 ? [['', '', 'MANAJEMEN KONSULTAN 4%', '', '', formatIDR(mk4), `${((mk4 / grandTotal) * 100).toFixed(2)}%`, '']] : []),
+      ['', '', 'GRAND TOTAL NILAI RAB RESMI', '', '', formatIDR(grandTotal), '100.00%', ''],
     ],
     theme: 'grid',
     headStyles: {
@@ -829,29 +875,26 @@ export function generateOfficialRABPDF(
   }
 
   // Verification & Signatures block
-  doc.setFontSize(7.5);
+  doc.setFontSize(8);
   doc.setTextColor(...navyColor);
-  doc.setFont('helvetica', 'bold');
-
-  // Left
-  doc.text('Dibuat & Dihitung Oleh,', 20, currentY + 6);
-  doc.text('Lead Quantity Surveyor / Estimator', 20, currentY + 10);
   doc.setFont('helvetica', 'normal');
-  doc.text(`( ${project?.estimator || 'IHSAN'} )`, 20, currentY + 25);
+  doc.text(rabDoc.locationDate || `Tanggal: ${rabDoc.issueDate}`, pageWidth - 20, currentY + 4, { align: 'right' });
 
-  // Center
   doc.setFont('helvetica', 'bold');
-  doc.text('Diperiksa Oleh,', pageWidth / 2 - 15, currentY + 6);
-  doc.text('Project Manager Lapangan', pageWidth / 2 - 15, currentY + 10);
+  // Left - Kontraktor Pelaksana
+  doc.text('Kontraktor Pelaksana', 24, currentY + 12);
+  doc.text(rabContractor, 24, currentY + 16.5);
+  doc.text(rabContractorDir, 24, currentY + 34);
   doc.setFont('helvetica', 'normal');
-  doc.text(`( ${project?.projectManager || 'JAKA SEPTIANDANA'} )`, pageWidth / 2 - 15, currentY + 25);
+  doc.text('Direktur Utama', 24, currentY + 38.5);
 
-  // Right
+  // Right - Pemilik Proyek (Owner)
   doc.setFont('helvetica', 'bold');
-  doc.text('Disetujui & Disahkan Oleh,', pageWidth - 60, currentY + 6);
-  doc.text(`Direktur Utama (Owner)`, pageWidth - 60, currentY + 10);
+  doc.text('Pemilik Proyek', pageWidth - 78, currentY + 12);
+  doc.text(rabOwner, pageWidth - 78, currentY + 16.5);
+  doc.text(rabOwnerDir, pageWidth - 78, currentY + 34);
   doc.setFont('helvetica', 'normal');
-  doc.text(`( ${project?.director || 'HASANUDIN'} )`, pageWidth - 60, currentY + 25);
+  doc.text('Direktur Utama', pageWidth - 78, currentY + 38.5);
 
   doc.save(`Dokumen_RAB_Resmi_${(project?.name || rabDoc.projectName).replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`);
 }
@@ -1036,7 +1079,7 @@ export async function generatePDFReport(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
-  doc.text(project.contractor || 'PT. GONG MBE LINK PAMUNGKAS', 14, 11);
+  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 14, 11);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -1091,7 +1134,7 @@ export async function generatePDFReport(
 
     doc.setFont('helvetica', 'normal');
     doc.text(`Nama Proyek: ${project.name}`, 18, currentY + 11);
-    doc.text(`Kontraktor Pelaksana: ${project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}`, 18, currentY + 16);
+    doc.text(`Kontraktor Pelaksana: ${project.contractor || 'PT. BUMI KARYA SARANAMAS'}`, 18, currentY + 16);
     doc.text(`Pemilik Proyek (Owner): ${project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'}`, 18, currentY + 21);
 
     const realizedFisik = calculatePhysicalProgress(workItems);
@@ -1349,7 +1392,7 @@ export async function generatePDFReport(
       doc.setFontSize(7.5);
       doc.setTextColor(203, 213, 225);
       doc.text(
-        `Proyek: ${project.name} | Kontraktor: ${project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'} | MK: ${project.consultantMK || 'PT. BENNATIN SURYA CIPTA'}`,
+        `Proyek: ${project.name} | Kontraktor: ${project.contractor || 'PT. BUMI KARYA SARANAMAS'} | MK: ${project.consultantMK || 'PT. BENNATIN SURYA CIPTA'}`,
         14,
         16.5
       );
@@ -1672,7 +1715,7 @@ export async function generatePDFReport(
       doc.setFont('helvetica', 'normal');
       doc.text(`( ${project.siteManager || 'EKO YULIANTO'} )`, 14 + colW * 0.1, sigY + 23);
       doc.setFontSize(6.5);
-      doc.text(project.contractor || 'PT. GONG MBE LINK PAMUNGKAS', 14 + colW * 0.1, sigY + 26.5);
+      doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 14 + colW * 0.1, sigY + 26.5);
 
       // Col 2 - Konsultan Pengawas / MK
       doc.setFont('helvetica', 'bold');
@@ -1700,7 +1743,7 @@ export async function generatePDFReport(
         doc.setFont('helvetica', 'normal');
         doc.text(`( ${project.siteManager || 'EKO YULIANTO'} )`, 25, sigY + 23);
         doc.setFontSize(6.5);
-        doc.text(project.contractor || 'PT. GONG MBE LINK PAMUNGKAS', 25, sigY + 26.5);
+        doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 25, sigY + 26.5);
       }
 
       if (includeDirector) {
@@ -1742,7 +1785,7 @@ export function generateExcelReport(
     ['RINGKASAN EKSEKUTIF PROYEK', ''],
     ['NAMA PROYEK', project.name],
     ['PEMILIK (OWNER)', project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'],
-    ['KONTRAKTOR PELAKSANA', project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'],
+    ['KONTRAKTOR PELAKSANA', project.contractor || 'PT. BUMI KARYA SARANAMAS'],
     ['LOKASI PROYEK', project.location],
     ['NOMOR KONTRAK', project.contractNumber],
     ['NILAI KONTRAK (RP)', project.contractValue],
@@ -1753,7 +1796,7 @@ export function generateExcelReport(
     ['PEJABAT & PENANGGUNG JAWAB RESMI', ''],
     ['DIREKTUR UTAMA (OWNER)', project.director || 'HASANUDIN'],
     ['KONSULTAN PENGAWAS (KUASA DIREKTUR MK)', project.consultantMK || 'SAEPUL ANWAR'],
-    ['DIREKTUR UTAMA (KONTRAKTOR)', project.contractorProfile?.management?.director || 'Rohman Priyambodo'],
+    ['DIREKTUR UTAMA (KONTRAKTOR)', project.contractorProfile?.management?.director || 'Ir. SUHADI'],
     ['SITE MANAGER (PELAKSANA LAPANGAN)', project.siteManager || 'EKO YULIANTO'],
     ['LEAD QC ENGINEER (MUTU)', project.qcEngineer || 'KIKI'],
     ['ADMIN KEUANGAN & LOGISTIK', project.financeAdmin || 'COKRO'],
@@ -1937,7 +1980,7 @@ export function generateBASTPDF(
   doc.setFontSize(7.5);
   doc.setTextColor(...grayColor);
   doc.text(
-    `No. Permohonan: ${bast.submissionNumber} | Kontrak: ${project.contractNumber || 'PR-2026-FGI-004'}`,
+    `No. Permohonan: ${bast.submissionNumber} | Kontrak: ${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`,
     pageWidth / 2,
     42.5,
     { align: 'center' }
@@ -2020,7 +2063,7 @@ export function generateBASTPDF(
   doc.setFont('helvetica', 'bold');
   doc.text(`1. ${contractorName}`, 16, stmtY + 9.5);
   doc.setFont('helvetica', 'normal');
-  doc.text(`- Jabatan: ${bast.contractorPosition || 'Site Manager Lapangan'}, bertindak untuk dan atas nama Kontraktor Pelaksana PT. GONG MBE LINK PAMUNGKAS (PIHAK PERTAMA).`, 48, stmtY + 9.5);
+  doc.text(`- Jabatan: ${bast.contractorPosition || 'Site Manager Lapangan'}, bertindak untuk dan atas nama Kontraktor Pelaksana PT. BUMI KARYA SARANAMAS (PIHAK PERTAMA).`, 48, stmtY + 9.5);
 
   doc.setFont('helvetica', 'bold');
   doc.text(`2. ${mkName}`, 16, stmtY + 14);
@@ -2328,7 +2371,7 @@ export function generateProjectDocumentPDF(
   doc.setFontSize(8.5);
   doc.text(`Proyek Pembangunan Gedung: ${project?.name || 'Foresyndo 2'}`, 14, 16.5);
   doc.text(
-    `Lokasi: ${project?.location || 'Kec. Jatitujuh, Kab. Majalengka, Jawa Barat'} | Kontrak: ${project?.contractNumber || 'PR-2026-FGI-004'}`,
+    `Lokasi: ${project?.location || 'Kec. Jatitujuh, Kab. Majalengka, Jawa Barat'} | Kontrak: ${project?.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`,
     14,
     21.5
   );
@@ -2470,7 +2513,7 @@ export function generateProjectDocumentPDF(
     {
       role: 'Kontraktor Pelaksana',
       name: project?.siteManager || 'EKO YULIANTO',
-      position: 'Site Manager PT. GONG MBE LINK PAMUNGKAS',
+      position: 'Site Manager PT. BUMI KARYA SARANAMAS',
       signed: true,
       time: docItem.uploadDate + ' 09:15',
     },
@@ -2696,15 +2739,15 @@ export function generateOfficialRKSPDF(
     head: [['Parameter Proyek', 'Keterangan Rinci']],
     body: [
       ['Nama Proyek', project?.name || meta.projectTitle],
-      ['Nomor Kontrak Induk', project?.contractNumber || 'PR-2026-FGI-004'],
+      ['Nomor Kontrak Induk', project?.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'],
       ['Nomor Dokumen RKS', meta.documentNumber],
       ['Pemberi Tugas (Owner)', `${meta.ownerName} (${meta.ownerRepresentative})`],
       ['Konsultan MK / Pengawas', meta.consultantMK],
       ['Kontraktor Pelaksana', `${meta.contractorName} (${meta.contractorSiteManager})`],
       ['Nilai Kontrak Pelaksanaan', formatIDR(project?.contractValue || meta.contractValueIDR)],
-      ['Waktu Pelaksanaan', `${meta.durationDays} Hari Kalender (${project?.startDate || '2026-09-01'} s/d ${project?.targetEndDate || '2027-05-28'})`],
-      ['Masa Pemeliharaan / Retensi', '180 Hari Kalender (Retensi 5% senilai Rp 723.088.049)'],
-      ['Cakupan Pekerjaan Fisik', '14 Sektor Pekerjaan (Struktur, Arsitektur, Mekanikal, Elektrikal, Plumbing & Finishing)'],
+      ['Waktu Pelaksanaan', `${meta.durationDays} Hari Kalender (${project?.startDate || '2027-01-05'} s/d ${project?.targetEndDate || '2028-01-05'})`],
+      ['Masa Pemeliharaan / Retensi', '180 Hari Kalender (Retensi 5% senilai Rp 1.119.025.568)'],
+      ['Cakupan Pekerjaan Fisik', '11 Sektor RAB Value Engineering (A–I, L, M — 154 Item Pekerjaan)'],
     ],
   });
 

@@ -146,7 +146,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
     const now = new Date();
     const yearMonth = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
     const seq = transactions.length + 1;
-    const trxNumber = `TRX-GMP/${yearMonth}-${String(seq).padStart(3, '0')}`;
+    const trxNumber = `TRX-BKS/${yearMonth}-${String(seq).padStart(3, '0')}`;
 
     const newTrx: ContractorTransaction = {
       id: `TRX-${Date.now().toString().slice(-4)}`,
@@ -199,7 +199,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
             <div className="pt-1 text-xs text-indigo-200/80 flex items-center gap-2">
               <span>Badan Usaha:</span>
               <strong className="text-amber-300 font-bold">
-                {project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}
+                {project.contractor || 'PT. BUMI KARYA SARANAMAS'}
               </strong>
               <span>&bull; Admin Keuangan:</span>
               <strong className="text-white font-medium">{project.financeAdmin || 'COKRO'}</strong>
@@ -642,7 +642,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
               <div>
                 <h3 className="font-bold text-base">Pencatatan Mutasi Kas Proyek Kontraktor</h3>
                 <p className="text-xs text-indigo-200">
-                  Form mutasi kas masuk / kas keluar resmi PT. GONG MBE LINK PAMUNGKAS
+                  Form mutasi kas masuk / kas keluar resmi PT. BUMI KARYA SARANAMAS
                 </p>
               </div>
               <button
@@ -840,7 +840,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
               {/* Slip Kop */}
               <div className="border-b pb-3 flex justify-between items-start">
                 <div>
-                  <h3 className="font-black text-sm uppercase">{project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}</h3>
+                  <h3 className="font-black text-sm uppercase">{project.contractor || 'PT. BUMI KARYA SARANAMAS'}</h3>
                   <p className="text-[11px] text-slate-500">Proyek: {project.name}</p>
                 </div>
                 <div className="text-right">

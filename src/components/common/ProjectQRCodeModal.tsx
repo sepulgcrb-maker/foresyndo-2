@@ -695,7 +695,7 @@ export const ProjectQRCodeModal: React.FC<ProjectQRCodeModalProps> = ({
                               ? 'bg-indigo-600 text-white shadow-xs'
                               : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
                           }`}
-                          title="Logo Kontraktor: PT Gong Mbe Link Pamungkas"
+                          title="Logo Kontraktor: PT. BUMI KARYA SARANAMAS"
                         >
                           <HardHat className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">Logo Kontraktor</span>

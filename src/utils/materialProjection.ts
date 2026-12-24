@@ -67,7 +67,7 @@ function formatDateISO(d: Date): string {
 function addDays(baseDateStr: string, days: number): string {
   const d = new Date(baseDateStr);
   if (isNaN(d.getTime())) {
-    const now = new Date('2026-09-01');
+    const now = new Date('2027-01-05');
     now.setDate(now.getDate() + Math.round(days));
     return formatDateISO(now);
   }
@@ -86,7 +86,7 @@ export function calculateMaterialProjections(
     wasteContingencyPercent: 5,
     alertThresholdDays: 14,
   },
-  currentDateAnchor: string = '2026-09-01'
+  currentDateAnchor: string = '2027-01-05'
 ): MaterialProjection[] {
   return materials.map((material) => {
     // 1. Identify linked sector work items

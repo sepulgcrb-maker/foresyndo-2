@@ -66,8 +66,8 @@ export const PDFCustomizationModal: React.FC<PDFCustomizationModalProps> = ({
 }) => {
   // 1. Date Range State
   const [dateRangePreset, setDateRangePreset] = useState<DateRangePreset>('project_period');
-  const [startDate, setStartDate] = useState(project.startDate || '2026-09-01');
-  const [endDate, setEndDate] = useState(project.targetEndDate || '2027-06-30');
+  const [startDate, setStartDate] = useState(project.startDate || '2027-01-05');
+  const [endDate, setEndDate] = useState(project.targetEndDate || '2028-01-05');
 
   // 2. Photo Documentation State
   const [includePhotos, setIncludePhotos] = useState(true);
@@ -100,8 +100,8 @@ export const PDFCustomizationModal: React.FC<PDFCustomizationModalProps> = ({
     const today = new Date();
 
     if (preset === 'project_period') {
-      setStartDate(project.startDate || '2026-09-01');
-      setEndDate(project.targetEndDate || '2027-06-30');
+      setStartDate(project.startDate || '2027-01-05');
+      setEndDate(project.targetEndDate || '2028-01-05');
     } else if (preset === 'this_month') {
       const year = today.getFullYear();
       const month = String(today.getMonth() + 1).padStart(2, '0');
@@ -280,7 +280,7 @@ export const PDFCustomizationModal: React.FC<PDFCustomizationModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Kop Dokumen Resmi: <strong className="text-slate-700 dark:text-slate-200">{project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}</strong> (Ditujukan kepada: {project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'})
+                Kop Dokumen Resmi: <strong className="text-slate-700 dark:text-slate-200">{project.contractor || 'PT. BUMI KARYA SARANAMAS'}</strong> (Ditujukan kepada: {project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'})
               </p>
             </div>
           </div>

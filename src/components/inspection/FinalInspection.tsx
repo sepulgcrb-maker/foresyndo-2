@@ -99,13 +99,13 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
     stage: 'finalized',
     title: 'BAST-1 Parsial Tahap 1 (Substruktur)',
     scopeDescription: 'Pekerjaan Tanah, Pondasi Tiang Pancang Bore Pile, Pile Cap, & Tie Beam',
-    contractNominal: 3601550000,
+    contractNominal: Math.round(project.contractValue * 0.25),
     bastNumber: 'BAST-PARSIAL-01/FGI/STR/2026',
     handoverDate: '2026-05-20',
     maintenancePeriodDays: 180,
     maintenanceEndDate: '2026-11-16',
     retentionPercent: 5,
-    retentionValue: 3601550000 * 0.05,
+    retentionValue: Math.round(project.contractValue * 0.25) * 0.05,
     attachments: INITIAL_BAST_ATTACHMENTS.map((a) => ({ ...a, isCompleted: true, verifiedByMK: true })),
     punchList: [],
     contractorSignature: {
@@ -2636,7 +2636,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                   <div>
                     <span className="font-bold text-slate-900 block">1. {bastData.siteManagerName}</span>
                     <span className="text-slate-600 text-[11px]">
-                      Jabatan: Site Manager {project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}, bertindak untuk dan atas nama Kontraktor Pelaksana, selanjutnya disebut <strong className="text-slate-900">PIHAK PERTAMA (KONTRAKTOR)</strong>.
+                      Jabatan: Site Manager {project.contractor || 'PT. BUMI KARYA SARANAMAS'}, bertindak untuk dan atas nama Kontraktor Pelaksana, selanjutnya disebut <strong className="text-slate-900">PIHAK PERTAMA (KONTRAKTOR)</strong>.
                     </span>
                   </div>
                   <div>

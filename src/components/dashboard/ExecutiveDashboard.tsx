@@ -361,10 +361,10 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
             </div>
             <div>
               <div className="text-xs font-black text-slate-900 dark:text-white line-clamp-1">
-                {project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}
+                {project.contractor || 'PT. BUMI KARYA SARANAMAS'}
               </div>
               <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-                Site Manager: <strong className="text-amber-700 dark:text-amber-300">{project.siteManager || 'EKO YULIANTO'}</strong> &bull; Dir: {project.contractorProfile?.management?.director || 'Rohman Priyambodo'}
+                Site Manager: <strong className="text-amber-700 dark:text-amber-300">{project.siteManager || 'EKO YULIANTO'}</strong> &bull; Dir: {project.contractorProfile?.management?.director || 'Ir. SUHADI'}
               </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
                 Peran: Pelaksana Fisik Lapangan, Logistik, Pekerja, &amp; Pengaju Termin

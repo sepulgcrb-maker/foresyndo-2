@@ -327,7 +327,7 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
     const poSeq = purchaseOrders.length + 1;
     const now = new Date();
     const yearMonth = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const poNumber = `PO-GMP/${yearMonth}-${String(poSeq).padStart(3, '0')}`;
+    const poNumber = `PO-BKS/${yearMonth}-${String(poSeq).padStart(3, '0')}`;
     const total = poQuantity * poUnitPrice;
 
     const newPO: SupplierPurchaseOrder = {
@@ -373,7 +373,7 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
             <div className="pt-1 text-xs text-blue-200/80 flex items-center gap-2">
               <span>Pelaksana:</span>
               <strong className="text-amber-300 font-bold">
-                {project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}
+                {project.contractor || 'PT. BUMI KARYA SARANAMAS'}
               </strong>
             </div>
           </div>
@@ -870,7 +870,7 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                               onClick={() => {
                                 const sup = suppliers.find((s) => s.id === po.supplierId || s.name === po.supplierName);
                                 const phone = (sup?.whatsapp || sup?.phone || '').replace(/[^0-9]/g, '');
-                                const msg = `Yth. ${sup?.picName || 'Sales'} (${po.supplierName}),\n\nKami dari Kontraktor Pelaksana ${project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'} Proyek *${project.name}*.\n\nMengingatkan bahwa Purchase Order *${po.poNumber}* (${po.materialItem}, Volume ${po.quantity} ${po.unit}) telah MELEWATI ESTIMASI KEDATANGAN pada ${po.deliveryDate} (Terlambat ${daysOverdue} Hari).\n\nMohon konfirmasi jadwal armada pengiriman dan nomor Surat Jalan (DO) hari ini. Terima kasih.`;
+                                const msg = `Yth. ${sup?.picName || 'Sales'} (${po.supplierName}),\n\nKami dari Kontraktor Pelaksana ${project.contractor || 'PT. BUMI KARYA SARANAMAS'} Proyek *${project.name}*.\n\nMengingatkan bahwa Purchase Order *${po.poNumber}* (${po.materialItem}, Volume ${po.quantity} ${po.unit}) telah MELEWATI ESTIMASI KEDATANGAN pada ${po.deliveryDate} (Terlambat ${daysOverdue} Hari).\n\nMohon konfirmasi jadwal armada pengiriman dan nomor Surat Jalan (DO) hari ini. Terima kasih.`;
                                 const url = `https://wa.me/${phone.startsWith('0') ? '62' + phone.slice(1) : phone}?text=${encodeURIComponent(msg)}`;
                                 window.open(url, '_blank');
                                 onAddAuditLog?.('ALERT_PO_SUPPLIER', `Mengirim teguran WhatsApp ke supplier ${po.supplierName} terkait keterlambatan PO ${po.poNumber}`);
@@ -963,7 +963,7 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                   {editingSupplier ? 'Edit Rekanan Supplier' : 'Daftarkan Rekanan Supplier Baru'}
                 </h3>
                 <p className="text-xs text-blue-100">
-                  Data mitra pengadaan material resmi PT. GONG MBE LINK PAMUNGKAS
+                  Data mitra pengadaan material resmi PT. BUMI KARYA SARANAMAS
                 </p>
               </div>
               <button
@@ -1365,7 +1365,7 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
               <div className="border-b-2 border-slate-900 pb-4 flex justify-between items-start">
                 <div>
                   <h2 className="text-base font-black uppercase text-slate-900 dark:text-white">
-                    {project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}
+                    {project.contractor || 'PT. BUMI KARYA SARANAMAS'}
                   </h2>
                   <p className="text-xs text-slate-500">General Contractor &amp; Civil Engineering Specialist</p>
                   <p className="text-[11px] text-slate-400">Proyek: {project.name} - Majalengka</p>
@@ -1444,7 +1444,7 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                   <p className="font-bold text-slate-800 dark:text-slate-200">
                     ( {viewingPO.signedBy || project.siteManager || 'EKO YULIANTO'} )
                   </p>
-                  <p className="text-[10px] text-slate-400">Site Manager PT. GONG MBE LINK PAMUNGKAS</p>
+                  <p className="text-[10px] text-slate-400">Site Manager PT. BUMI KARYA SARANAMAS</p>
                 </div>
               </div>
             </div>

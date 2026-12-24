@@ -66,7 +66,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
   const reportTypes: { id: ReportType; label: string; desc: string }[] = [
     { id: 'Kurva-S', label: 'Analisis Kurva-S', desc: 'Evaluasi jadwal S-Curve rencana vs realisasi & Schedule Variance' },
     { id: 'Termin', label: 'Laporan Termin', desc: 'Breakdown tagihan termin 1-5 dan potongan retensi 5%' },
-    { id: 'RAB', label: 'Dokumen RAB', desc: 'Rencana Anggaran Biaya resmi 14 sektor & 97 sub-item detail terverifikasi' },
+    { id: 'RAB', label: 'Dokumen RAB', desc: `Rencana Anggaran Biaya resmi ${OFFICIAL_RAB_DOCUMENT.sectors.length} sektor & ${OFFICIAL_RAB_DOCUMENT.detailItems.length} sub-item detail terverifikasi` },
     { id: 'Progress', label: 'Laporan Progress', desc: 'Time Schedule lengkap dengan bobot & persentase' },
     { id: 'Harian', label: 'Laporan Harian', desc: 'Rincian kegiatan, cuaca, dan tenaga kerja harian' },
     { id: 'Mingguan', label: 'Laporan Mingguan', desc: 'Rekapitulasi fisik dan deviasi mingguan' },
@@ -118,7 +118,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Generate otomatis Laporan PDF, Spreadsheet Excel, dan Cetak resmi atas nama Kontraktor Pelaksana:{' '}
-            <strong className="text-slate-800 dark:text-slate-200 font-bold">{project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}</strong> (Ditujukan kepada Pemberi Tugas / Owner: {project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'})
+            <strong className="text-slate-800 dark:text-slate-200 font-bold">{project.contractor || 'PT. BUMI KARYA SARANAMAS'}</strong> (Ditujukan kepada Pemberi Tugas / Owner: {project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'})
           </p>
         </div>
 
@@ -163,14 +163,14 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
                 KONTRAKTOR PELAKSANA (PENERBIT RESMI LAPORAN)
               </span>
               <span className="text-[11px] font-mono text-slate-300">
-                NIB: {project.contractorProfile?.nib || '1410220080338'} &bull; NPWP: {project.contractorProfile?.npwp || '61.289.845.2-404.000'}
+                NIB: {project.contractorProfile?.nib || '-'} &bull; NPWP: {project.contractorProfile?.npwp || '-'}
               </span>
             </div>
             <h3 className="text-sm font-black text-white mt-1">
-              {project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}
+              {project.contractor || 'PT. BUMI KARYA SARANAMAS'}
             </h3>
             <p className="text-xs text-slate-300 mt-0.5">
-              {project.contractorProfile?.address || 'Bukit Cimanggu City, Jl. Raya Baru Ruko No. 5, Bogor'} &bull; Direktur: {project.contractorProfile?.management?.director || 'Rohman Priyambodo'} &bull; Site Manager: {project.siteManager || 'EKO YULIANTO'}
+              {project.contractorProfile?.address || 'Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi, Bogor'} &bull; Direktur: {project.contractorProfile?.management?.director || 'Ir. SUHADI'} &bull; Site Manager: {project.siteManager || 'EKO YULIANTO'}
             </p>
           </div>
         </div>
@@ -249,22 +249,22 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
             />
             <div>
               <h1 className="text-xl font-black text-slate-900 tracking-tight">
-                {project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}
+                {project.contractor || 'PT. BUMI KARYA SARANAMAS'}
               </h1>
               <p className="text-xs text-slate-700 font-semibold">
                 Kontraktor Pelaksana Konstruksi Gedung &bull; {project.contractorProfile?.classification || 'Kualifikasi Menengah (M1)'}
               </p>
               <p className="text-[10px] text-slate-500">
-                {project.contractorProfile?.address || 'Bukit Cimanggu City, Jl. Raya Baru Ruko No. 5, Bogor'} &bull; Telp/WA: {project.contractorProfile?.whatsapp || '+62 812-8807-7097'}
+                {project.contractorProfile?.address || 'Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi, Bogor'} &bull; Telp/WA: {project.contractorProfile?.whatsapp || '-'}
               </p>
               <p className="text-[10px] text-slate-500">
-                NIB: {project.contractorProfile?.nib || '1410220080338'} &bull; NPWP: {project.contractorProfile?.npwp || '61.289.845.2-404.000'} &bull; IUJK: {project.contractorProfile?.iujkNumber || '141022008033803380001'}
+                NIB: {project.contractorProfile?.nib || '-'} &bull; NPWP: {project.contractorProfile?.npwp || '-'} &bull; IUJK: {project.contractorProfile?.iujkNumber || '-'}
               </p>
             </div>
           </div>
           <div className="text-right text-xs">
             <span className="font-bold block uppercase text-orange-600">LAPORAN RESMI KONTRAKTOR</span>
-            <span className="text-[11px] text-slate-500 font-mono">No. Dok: 048/LOK-GMP/VII/2026</span>
+            <span className="text-[11px] text-slate-500 font-mono">No. Dok: 048/LOK-BKS/XII/2026</span>
             <span className="text-[10px] text-slate-500 block mt-1">
               Ditujukan Kepada: <strong>{project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'}</strong>
             </span>
@@ -279,7 +279,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
           </div>
           <div>
             <span className="text-slate-500 block">Kontraktor Pelaksana:</span>
-            <strong className="text-orange-600 font-black">{project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}</strong>
+            <strong className="text-orange-600 font-black">{project.contractor || 'PT. BUMI KARYA SARANAMAS'}</strong>
           </div>
           <div>
             <span className="text-slate-500 block">Pemilik (Owner):</span>
@@ -291,7 +291,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
           </div>
           <div>
             <span className="text-slate-500 block">Nomor Kontrak:</span>
-            <strong className="text-slate-900">{project.contractNumber || 'PR-2026-FGI-004'}</strong>
+            <strong className="text-slate-900">{project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}</strong>
           </div>
           <div>
             <span className="text-slate-500 block">Nilai Kontrak:</span>
@@ -362,9 +362,9 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
                 ))}
 
               {selectedReport === 'RAB' &&
-                OFFICIAL_RAB_DOCUMENT.sectors.slice(0, 8).map((s) => (
+                OFFICIAL_RAB_DOCUMENT.sectors.map((s) => (
                   <tr key={s.sectorNumber}>
-                    <td className="p-2.5 font-semibold">Sektor {s.sectorNumber}: {s.name}</td>
+                    <td className="p-2.5 font-semibold">{s.codePrefix ? `${s.codePrefix}. ` : `Sektor ${s.sectorNumber}: `}{s.name}</td>
                     <td className="p-2.5 text-center">{s.percentage.toFixed(2)}%</td>
                     <td className="p-2.5 text-right font-bold text-orange-600">{formatIDR(s.budget)}</td>
                   </tr>
@@ -398,7 +398,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
           <div className="text-center">
             <p className="font-bold">Dibuat Oleh,</p>
             <p className="text-slate-600 font-semibold">Kontraktor Pelaksana</p>
-            <p className="text-[10px] text-slate-500 font-medium">{project.contractor || 'PT. GONG MBE LINK PAMUNGKAS'}</p>
+            <p className="text-[10px] text-slate-500 font-medium">{project.contractor || 'PT. BUMI KARYA SARANAMAS'}</p>
             <div className="h-14 flex items-center justify-center text-slate-400 font-normal italic text-[11px]">
               (Tanda Tangan Digital Terverifikasi)
             </div>

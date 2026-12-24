@@ -1,7 +1,7 @@
 -- ====================================================================
 -- SKEMA SQL LENGKAP: REKANAN SUPPLIER, PURCHASE ORDER (PO) & KEUANGAN
 -- APLIKASI: MONITORING PROYEK GEDUNG FORESYNDO 2
--- KONTRAKTOR UTAMA: PT. GONG MBE LINK PAMUNGKAS
+-- KONTRAKTOR UTAMA: PT. BUMI KARYA SARANAMAS
 -- OWNER: PT. FORESYNDO GLOBAL INDONESIA
 -- KONSULTAN MK: PT. ARCON ENJINIRING KONSULTAN
 -- DIALECT: PostgreSQL 14+ / Supabase
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS public.supplier_partners (
   updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
-COMMENT ON TABLE public.supplier_partners IS 'Direktori mitra pemasok bahan bangunan, ready mix, baja, dan subkontraktor PT. Gong Mbe Link Pamungkas.';
+COMMENT ON TABLE public.supplier_partners IS 'Direktori mitra pemasok bahan bangunan, ready mix, baja, dan subkontraktor PT. BUMI KARYA SARANAMAS.';
 COMMENT ON COLUMN public.supplier_partners.top IS 'Term of Payment (e.g. CBD, NET 14 Hari, NET 30 Hari, DP 20% Sisa COD).';
 
 -- Indeks Performa Supplier
@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS public.purchase_orders (
 );
 
 COMMENT ON TABLE public.purchase_orders IS 'Surat Pesanan Bahan (Purchase Order) resmi yang diterbitkan Site Manager kepada mitra supplier.';
-COMMENT ON COLUMN public.purchase_orders.po_number IS 'Nomor unik PO dengan format PO-GMP/YYYY/MM-XXX.';
+COMMENT ON COLUMN public.purchase_orders.po_number IS 'Nomor unik PO dengan format PO-BKS/YYYY/MM-XXX.';
 COMMENT ON COLUMN public.purchase_orders.delivery_order_ref IS 'Nomor Surat Jalan (DO) pengiriman barang dari supplier.';
 
 -- Indeks Performa Purchase Orders
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS public.contractor_transactions (
   updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
-COMMENT ON TABLE public.contractor_transactions IS 'Pencatatan realisasi arus kas keluar-masuk (Cash Flow) PT. Gong Mbe Link Pamungkas di lapangan.';
+COMMENT ON TABLE public.contractor_transactions IS 'Pencatatan realisasi arus kas keluar-masuk (Cash Flow) PT. BUMI KARYA SARANAMAS di lapangan.';
 
 -- Indeks Performa Transaksi Kontraktor
 CREATE INDEX IF NOT EXISTS idx_contractor_trx_number ON public.contractor_transactions(transaction_number);
@@ -264,7 +264,7 @@ END $$;
 
 
 -- ====================================================================
--- 9. SEED DATA AWAL (KONTRAKTOR PT. GONG MBE LINK PAMUNGKAS)
+-- 9. SEED DATA AWAL (KONTRAKTOR PT. BUMI KARYA SARANAMAS)
 -- ====================================================================
 -- Data Mitra Supplier Terverifikasi
 INSERT INTO public.supplier_partners (
@@ -414,7 +414,7 @@ INSERT INTO public.purchase_orders (
 ) VALUES
 (
   'PO-001',
-  'PO-GMP/2026/09-001',
+  'PO-BKS/2026/09-001',
   'FORESYNDO-PROJECT-2',
   'SUP-002',
   'PT. Krakatau Wajatama Steel (Distributor Cirebon)',
@@ -433,7 +433,7 @@ INSERT INTO public.purchase_orders (
 ),
 (
   'PO-002',
-  'PO-GMP/2026/09-002',
+  'PO-BKS/2026/09-002',
   'FORESYNDO-PROJECT-2',
   'SUP-001',
   'PT. SCG ReadyMix Indonesia (Kertajati)',
@@ -452,7 +452,7 @@ INSERT INTO public.purchase_orders (
 ),
 (
   'PO-003',
-  'PO-GMP/2026/09-003',
+  'PO-BKS/2026/09-003',
   'FORESYNDO-PROJECT-2',
   'SUP-003',
   'CV. Pasir Galunggung Quarry Mandiri',
@@ -471,7 +471,7 @@ INSERT INTO public.purchase_orders (
 ),
 (
   'PO-004',
-  'PO-GMP/2026/09-004',
+  'PO-BKS/2026/09-004',
   'FORESYNDO-PROJECT-2',
   'SUP-004',
   'PT. Broco Aerated Concrete & Mortar Utama',
@@ -490,7 +490,7 @@ INSERT INTO public.purchase_orders (
 ),
 (
   'PO-005',
-  'PO-GMP/2026/09-005',
+  'PO-BKS/2026/09-005',
   'FORESYNDO-PROJECT-2',
   'SUP-006',
   'PT. Sinar Majalengka Heavy Equipment & Safety',
@@ -516,41 +516,41 @@ INSERT INTO public.contractor_transactions (
 ) VALUES
 (
   'TRX-001',
-  'TRX-GMP/2026/08-001',
+  'TRX-BKS/2026/08-001',
   'FORESYNDO-PROJECT-2',
   '2026-08-25',
   'Pemasukan',
   'Penerimaan Termin Owner',
   'Pencairan Uang Muka (Down Payment 25%) dari Owner PT. FORESYNDO GLOBAL INDONESIA',
-  3615440245,
+  5595127842,
   'Transfer Bank',
   'PT. FORESYNDO GLOBAL INDONESIA',
   'KWT-FGI/DP-001',
-  'Rohman Priyambodo',
+  'Ir. SUHADI',
   'Terverifikasi',
-  'Ditransfer via Bank Mandiri Rekening PT. Gong Mbe Link Pamungkas.',
+  'Ditransfer via Rekening Resmi PT. BUMI KARYA SARANAMAS.',
   NULL
 ),
 (
   'TRX-002',
-  'TRX-GMP/2026/08-002',
+  'TRX-BKS/2026/08-002',
   'FORESYNDO-PROJECT-2',
   '2026-08-28',
   'Pemasukan',
   'Modal Awal / Kas Kontraktor',
-  'Injeksi Modal Kas Lapangan Operasional Site Office PT. GONG MBE LINK PAMUNGKAS',
+  'Injeksi Modal Kas Lapangan Operasional Site Office PT. BUMI KARYA SARANAMAS',
   100000000,
   'Transfer Bank',
-  'Kas Kantor Pusat PT. Gong Mbe Link',
+  'Kas Kantor Pusat PT. BUMI KARYA SARANAMAS',
   'BKT-PST/2026/08',
-  'Rohman Priyambodo',
+  'Ir. SUHADI',
   'Terverifikasi',
   'Dana kas kecil (petty cash) dan operasional awal mobilisasi alat.',
   NULL
 ),
 (
   'TRX-003',
-  'TRX-GMP/2026/09-001',
+  'TRX-BKS/2026/09-001',
   'FORESYNDO-PROJECT-2',
   '2026-09-02',
   'Pengeluaran',
@@ -567,7 +567,7 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-004',
-  'TRX-GMP/2026/09-002',
+  'TRX-BKS/2026/09-002',
   'FORESYNDO-PROJECT-2',
   '2026-09-06',
   'Pengeluaran',
@@ -584,7 +584,7 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-005',
-  'TRX-GMP/2026/09-003',
+  'TRX-BKS/2026/09-003',
   'FORESYNDO-PROJECT-2',
   '2026-09-07',
   'Pengeluaran',
@@ -601,7 +601,7 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-006',
-  'TRX-GMP/2026/09-004',
+  'TRX-BKS/2026/09-004',
   'FORESYNDO-PROJECT-2',
   '2026-09-12',
   'Pengeluaran',

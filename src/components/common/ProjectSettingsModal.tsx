@@ -103,19 +103,21 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
 
   // Contractor Profile fields
   const initContractor = project.contractorProfile || INITIAL_CONTRACTOR_PROFILE;
-  const [contractorAddress, setContractorAddress] = useState(initContractor.address || 'Bukit Cimanggu City, Jl. Raya Baru Ruko No. 5, Desa Cibadak Kec. Tanah Sereal');
+  const [contractorAddress, setContractorAddress] = useState(
+    initContractor.address || 'Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi'
+  );
   const [contractorCity, setContractorCity] = useState(initContractor.city || 'Bogor');
   const [contractorProvince, setContractorProvince] = useState(initContractor.province || 'Jawa Barat');
-  const [contractorPostalCode, setContractorPostalCode] = useState(initContractor.postalCode || '16168');
+  const [contractorPostalCode, setContractorPostalCode] = useState(initContractor.postalCode || '16820');
   const [contractorPhone, setContractorPhone] = useState(initContractor.phone || '0');
-  const [contractorWhatsapp, setContractorWhatsapp] = useState(initContractor.whatsapp || '+62 812 - 8807 - 7097');
-  const [contractorEmail, setContractorEmail] = useState(initContractor.email || 'pt.gmp12@gmail.com');
-  const [contractorNpwp, setContractorNpwp] = useState(initContractor.npwp || '61.289.845.2-404.000');
-  const [contractorNib, setContractorNib] = useState(initContractor.nib || '1410220080338');
-  const [contractorIujk, setContractorIujk] = useState(initContractor.iujkNumber || '141022008033803380001');
-  const [contractorSbu, setContractorSbu] = useState(initContractor.sbuNumber || '141022008033800050001 (BG003)');
+  const [contractorWhatsapp, setContractorWhatsapp] = useState(initContractor.whatsapp || '-');
+  const [contractorEmail, setContractorEmail] = useState(initContractor.email || '-');
+  const [contractorNpwp, setContractorNpwp] = useState(initContractor.npwp || '-');
+  const [contractorNib, setContractorNib] = useState(initContractor.nib || '-');
+  const [contractorIujk, setContractorIujk] = useState(initContractor.iujkNumber || '-');
+  const [contractorSbu, setContractorSbu] = useState(initContractor.sbuNumber || 'Jasa Pelaksana Konstruksi Gedung');
   const [contractorClassification, setContractorClassification] = useState(
-    initContractor.classification || 'Kualifikasi Menengah (M1) - Subklasifikasi BG003 Gedung Hunian'
+    initContractor.classification || 'Kontraktor Pelaksana Gedung Bertingkat'
   );
   const [contractorLogoUrl, setContractorLogoUrl] = useState(initContractor.logoUrl || '/assets/logo.png');
   const [contractorHseOfficer, setContractorHseOfficer] = useState(
@@ -126,10 +128,10 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   );
   const [contractorBankName, setContractorBankName] = useState(initContractor.bankName || 'Bank Mandiri (Persero) Tbk');
   const [contractorBankAccountNumber, setContractorBankAccountNumber] = useState(
-    initContractor.bankAccountNumber || '131-00-998822-1'
+    initContractor.bankAccountNumber || '-'
   );
   const [contractorBankAccountHolder, setContractorBankAccountHolder] = useState(
-    initContractor.bankAccountHolder || 'PT GONG MBE LINK PAMUNGKAS'
+    initContractor.bankAccountHolder || 'PT. BUMI KARYA SARANAMAS'
   );
 
   // Official names state
@@ -150,35 +152,36 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
     e.preventDefault();
 
     const currentContractorProfile: ContractorProfile = {
-      companyName: contractor.trim() || 'PT. GONG MBE LINK PAMUNGKAS',
-      brandName: contractor.trim() || 'PT. GONG MBE LINK PAMUNGKAS',
-      address: contractorAddress.trim() || 'Bukit Cimanggu City, Jl. Raya Baru Ruko No. 5, Desa Cibadak Kec. Tanah Sereal',
+      companyName: contractor.trim() || 'PT. BUMI KARYA SARANAMAS',
+      brandName: contractor.trim() || 'PT. BUMI KARYA SARANAMAS',
+      address:
+        contractorAddress.trim() || 'Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi',
       city: contractorCity.trim() || 'Bogor',
       province: contractorProvince.trim() || 'Jawa Barat',
-      postalCode: contractorPostalCode.trim() || '16168',
+      postalCode: contractorPostalCode.trim() || '16820',
       phone: contractorPhone.trim() || '0',
-      whatsapp: contractorWhatsapp.trim() || '+62 812 - 8807 - 7097',
-      email: contractorEmail.trim() || 'pt.gmp12@gmail.com',
+      whatsapp: contractorWhatsapp.trim() || '-',
+      email: contractorEmail.trim() || '-',
       website: initContractor.website || '-',
-      npwp: contractorNpwp.trim() || '61.289.845.2-404.000',
-      nib: contractorNib.trim() || '1410220080338',
-      iujkNumber: contractorIujk.trim() || '141022008033803380001',
-      sbuNumber: contractorSbu.trim() || '141022008033800050001 (BG003)',
-      classification: contractorClassification.trim() || 'Kualifikasi Menengah (M1) - BG004 & BG009',
+      npwp: contractorNpwp.trim() || '-',
+      nib: contractorNib.trim() || '-',
+      iujkNumber: contractorIujk.trim() || '-',
+      sbuNumber: contractorSbu.trim() || 'Jasa Pelaksana Konstruksi Gedung',
+      classification: contractorClassification.trim() || 'Kontraktor Pelaksana Gedung Bertingkat',
       logoUrl: contractorLogoUrl.trim() || logoUrl.trim() || '/assets/logo.png',
       bankName: contractorBankName.trim() || 'Bank Mandiri (Persero) Tbk',
-      bankAccountNumber: contractorBankAccountNumber.trim() || '131-00-998822-1',
-      bankAccountHolder: contractorBankAccountHolder.trim() || 'PT GONG MBE LINK PAMUNGKAS',
+      bankAccountNumber: contractorBankAccountNumber.trim() || '-',
+      bankAccountHolder: contractorBankAccountHolder.trim() || 'PT. BUMI KARYA SARANAMAS',
       notes: initContractor.notes || '',
       management: {
-        director: director.trim() || 'Rohman Priyambodo',
+        director: initContractor.management?.director || 'Ir. SUHADI',
         projectManager: projectManager.trim() || 'JAKA SEPTIANDANA ',
         siteManager: siteManager.trim() || 'EKO YULIANTO ',
         qcEngineer: qcEngineer.trim() || 'KIKI ',
         hseOfficer: contractorHseOfficer.trim() || 'Ahmad Fauzi, S.Si (Ahli K3 Konstruksi)',
         estimatorQS: estimator.trim() || 'IHSAN',
         financeAdmin: financeAdmin.trim() || 'COKRO',
-        siteEngineer: contractorSiteEngineer.trim() || 'HARUN ARRASID ',
+        siteEngineer: contractorSiteEngineer.trim() || 'RAHMAN NASUTION',
       },
     };
 
@@ -268,12 +271,16 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   };
 
   const handleResetDefaults = () => {
-    setName('Pembangunan Gedung 7 Lantai (Foresyndo 2)');
+    setName('Pembangunan Gedung Wisma Foresyndo 2');
     setOwner('PT. FORESYNDO GLOBAL INDONESIA');
-    setContractor('PT. GONG MBE LINK PAMUNGKAS');
+    setContractor('PT. BUMI KARYA SARANAMAS');
     setLocation('Jatitujuh, Majalengka, Jawa Barat');
-    setContractNumber('PR-2026-FGI-004');
-    setContractValue(14461760981);
+    setContractNumber('001/SPK-KONS/FGI-BKS/XII/2026');
+    setContractValue(22380511369);
+    setStartDate('2027-01-05');
+    setTargetEndDate('2028-01-05');
+    setContractorAddress('Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi');
+    setContractorBankAccountHolder('PT. BUMI KARYA SARANAMAS');
     setDirector('HASANUDIN');
     setConsultantMK('SAEPUL ANWAR');
     setSiteManager('EKO YULIANTO');
@@ -420,7 +427,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="text"
                     value={contractor}
                     onChange={(e) => setContractor(e.target.value)}
-                    placeholder="PT. GONG MBE LINK PAMUNGKAS"
+                    placeholder="PT. BUMI KARYA SARANAMAS"
                     required
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-orange-500 outline-none transition-all"
                   />
@@ -525,7 +532,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="text"
                     value={contractor}
                     onChange={(e) => setContractor(e.target.value)}
-                    placeholder="PT. GONG MBE LINK PAMUNGKAS"
+                    placeholder="PT. BUMI KARYA SARANAMAS"
                     required
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                   />
@@ -555,7 +562,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="text"
                     value={contractorNpwp}
                     onChange={(e) => setContractorNpwp(e.target.value)}
-                    placeholder="61.289.845.2-404.000"
+                    placeholder="-"
                     required
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                   />
@@ -569,7 +576,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="text"
                     value={contractorNib}
                     onChange={(e) => setContractorNib(e.target.value)}
-                    placeholder="1410220080338"
+                    placeholder="-"
                     required
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                   />
@@ -585,7 +592,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="text"
                     value={contractorIujk}
                     onChange={(e) => setContractorIujk(e.target.value)}
-                    placeholder="141022008033803380001"
+                    placeholder="-"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                   />
                 </div>
@@ -598,7 +605,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="text"
                     value={contractorSbu}
                     onChange={(e) => setContractorSbu(e.target.value)}
-                    placeholder="141022008033800050001 (BG003)"
+                    placeholder="-"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                   />
                 </div>
@@ -613,7 +620,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                   type="text"
                   value={contractorAddress}
                   onChange={(e) => setContractorAddress(e.target.value)}
-                  placeholder="Bukit Cimanggu City, Jl. Raya Baru Ruko No. 5, Desa Cibadak Kec. Tanah Sereal"
+                  placeholder="Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi"
                   required
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                 />
@@ -680,7 +687,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="text"
                     value={contractorWhatsapp}
                     onChange={(e) => setContractorWhatsapp(e.target.value)}
-                    placeholder="+62 812 - 8807 - 7097"
+                    placeholder="+62 8xx-xxxx-xxxx"
                     className="w-full px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                   />
                 </div>
@@ -692,7 +699,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     type="email"
                     value={contractorEmail}
                     onChange={(e) => setContractorEmail(e.target.value)}
-                    placeholder="pt.gmp12@gmail.com"
+                    placeholder="-"
                     className="w-full px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                   />
                 </div>
@@ -730,7 +737,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                       type="text"
                       value={contractorBankAccountHolder}
                       onChange={(e) => setContractorBankAccountHolder(e.target.value)}
-                      placeholder="PT. GONG MBE LINK PAMUNGKAS"
+                      placeholder="PT. BUMI KARYA SARANAMAS"
                       className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                     />
                   </div>

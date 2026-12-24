@@ -144,7 +144,7 @@ export const WorkerBadgeCardModal: React.FC<WorkerBadgeCardModalProps> = ({
                     PROYEK GEDUNG FORESYNDO 2
                   </h4>
                   <p className="text-[9px] text-slate-400">
-                    Pelaksana: PT. GONG MBE LINK PAMUNGKAS
+                    Pelaksana: PT. BUMI KARYA SARANAMAS
                   </p>
                 </div>
 

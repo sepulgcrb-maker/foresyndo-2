@@ -84,8 +84,8 @@ export const ContractorSettingsModal: React.FC<ContractorSettingsModalProps> = (
   const [bankAccountHolder, setBankAccountHolder] = useState(initial.bankAccountHolder || '');
   const [notes, setNotes] = useState(initial.notes || '');
 
-  // Management Team (Kontraktor Pelaksana PT. GONG MBE LINK PAMUNGKAS)
-  const [director, setDirector] = useState(initial.management?.director || 'ROHMAN PRIYAMBODO');
+  // Management Team (Kontraktor Pelaksana PT. BUMI KARYA SARANAMAS)
+  const [director, setDirector] = useState(initial.management?.director || 'Ir. SUHADI');
   const [projectManager, setProjectManager] = useState(
     initial.management?.projectManager || project.projectManager || 'JAKA SEPTIANDANA'
   );
@@ -133,7 +133,7 @@ export const ContractorSettingsModal: React.FC<ContractorSettingsModalProps> = (
       setNotes(prof.notes || '');
 
       const mgmt = prof.management || INITIAL_CONTRACTOR_PROFILE.management;
-      setDirector(mgmt.director || project.director || 'ROHMAN PRIYAMBODO');
+      setDirector(mgmt.director || 'Ir. SUHADI');
       setProjectManager(mgmt.projectManager || project.projectManager || 'JAKA SEPTIANDANA');
       setSiteManager(mgmt.siteManager || project.siteManager || 'EKO YULIANTO');
       setQcEngineer(mgmt.qcEngineer || project.qcEngineer || 'KIKI');
@@ -264,35 +264,35 @@ export const ContractorSettingsModal: React.FC<ContractorSettingsModalProps> = (
     e.preventDefault();
 
     const updatedProfile: ContractorProfile = {
-      companyName: companyName.trim() || 'PT GONG MBE LINK PAMUNGKAS',
-      brandName: brandName.trim() || 'PT GONG MBE LINK PAMUNGKAS',
-      address: address.trim() || 'Bukit Cimanggu City, Jl. Raya Baru Ruko No. 05, Desa Cibadak Kec. Tanah Sereal',
+      companyName: companyName.trim() || 'PT. BUMI KARYA SARANAMAS',
+      brandName: brandName.trim() || 'PT. BUMI KARYA SARANAMAS',
+      address: address.trim() || 'Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi',
       city: city.trim() || 'Bogor',
       province: province.trim() || 'Jawa Barat',
-      postalCode: postalCode.trim() || '16168',
-      phone: phone.trim() || '(0233) 881900',
-      whatsapp: whatsapp.trim() || '+62 8126607-7097',
-      email: email.trim() || 'pt.gmp12@gmail.com',
-      website: website.trim() || 'o',
-      npwp: npwp.trim() || '61.289.845.2-404.000',
-      nib: nib.trim() || '1410220080338',
-      iujkNumber: iujkNumber.trim() || '14102200803380001',
-      sbuNumber: sbuNumber.trim() || '141022008033800050001(BG003)',
-      classification: classification.trim() || 'Kualifikasi Menengah (M1) - BG004 & BG009',
+      postalCode: postalCode.trim() || '16820',
+      phone: phone.trim() || '-',
+      whatsapp: whatsapp.trim() || '-',
+      email: email.trim() || '-',
+      website: website.trim() || '-',
+      npwp: npwp.trim() || '-',
+      nib: nib.trim() || '-',
+      iujkNumber: iujkNumber.trim() || '-',
+      sbuNumber: sbuNumber.trim() || 'Jasa Pelaksana Konstruksi Gedung',
+      classification: classification.trim() || 'Kontraktor Pelaksana Gedung Bertingkat',
       logoUrl: logoUrl.trim() || '/assets/logo.png',
       bankName: bankName.trim() || 'Bank Mandiri (Persero) Tbk',
-      bankAccountNumber: bankAccountNumber.trim() || '0',
-      bankAccountHolder: bankAccountHolder.trim() || 'PT GONG MBE LINK PAMUNGKAS',
+      bankAccountNumber: bankAccountNumber.trim() || '-',
+      bankAccountHolder: bankAccountHolder.trim() || 'PT. BUMI KARYA SARANAMAS',
       notes: notes.trim(),
       management: {
-        director: director.trim() || 'ROHMAN PRIYAMBODO',
+        director: director.trim() || 'Ir. SUHADI',
         projectManager: projectManager.trim() || 'JAKA SEPTIANDANA',
         siteManager: siteManager.trim() || 'EKO YULIANTO',
         qcEngineer: qcEngineer.trim() || 'KIKI',
         hseOfficer: hseOfficer.trim() || 'Ahmad Fauzi, S.Si (Ahli K3 Konstruksi)',
         estimatorQS: estimatorQS.trim() || 'IHSAN',
         financeAdmin: financeAdmin.trim() || 'COKRO',
-        siteEngineer: siteEngineer.trim() || 'HARUN ARRASID',
+        siteEngineer: siteEngineer.trim() || 'RAHMAN NASUTION',
       },
     };
 
@@ -476,7 +476,7 @@ export const ContractorSettingsModal: React.FC<ContractorSettingsModalProps> = (
                   type="text"
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="Contoh: PT GONG MBE LINK PAMUNGKAS"
+                  placeholder="Contoh: PT. BUMI KARYA SARANAMAS"
                   required
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                 />
@@ -490,7 +490,7 @@ export const ContractorSettingsModal: React.FC<ContractorSettingsModalProps> = (
                   type="text"
                   value={brandName}
                   onChange={(e) => setBrandName(e.target.value)}
-                  placeholder="Contoh: PT GONG MBE LINK PAMUNGKAS"
+                  placeholder="Contoh: PT. BUMI KARYA SARANAMAS"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                 />
               </div>
@@ -1053,7 +1053,7 @@ export const ContractorSettingsModal: React.FC<ContractorSettingsModalProps> = (
                       type="text"
                       value={bankAccountHolder}
                       onChange={(e) => setBankAccountHolder(e.target.value)}
-                      placeholder="PT GONG MBE LINK PAMUNGKAS"
+                      placeholder="PT. BUMI KARYA SARANAMAS"
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 outline-none"
                     />
                   </div>
@@ -1089,23 +1089,23 @@ export const ContractorSettingsModal: React.FC<ContractorSettingsModalProps> = (
                     />
                     <div>
                       <h4 className="text-sm sm:text-base font-black tracking-tight text-slate-900 uppercase">
-                        {companyName || 'PT GONG MBE LINK PAMUNGKAS'}
+                        {companyName || 'PT. BUMI KARYA SARANAMAS'}
                       </h4>
                       <p className="text-[11px] font-bold text-amber-700">
-                        {classification || 'GENERAL CONTRACTOR & REKAYASA STRUKTUR BANGUNAN GEDUNG'}
+                        {classification || 'KONTRAKTOR PELAKSANA GEDUNG BERTINGKAT'}
                       </p>
                       <p className="text-[10px] text-slate-600 mt-0.5">
-                        {address || 'Bukit Cimanggu City, Jl. Raya Baru Ruko No. 5, Desa Cibadak Kec. Tanah sereal'}, {city || 'Bogor'}, {province || 'Jawa Barat'} {postalCode ? ` - ${postalCode}` : ''}
+                        {address || 'Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Pasir Angin, Cileungsi'}, {city || 'Bogor'}, {province || 'Jawa Barat'} {postalCode ? ` - ${postalCode}` : ''}
                       </p>
                       <p className="text-[10px] text-slate-500">
-                        Telp: {phone || '0'} | WA: {whatsapp || '+62 8126-6077-097'} | Email: {email || 'pt.gmp12@gmail.com'}
+                        Telp: {phone || '-'} | WA: {whatsapp || '-'} | Email: {email || '-'}
                       </p>
                     </div>
                   </div>
                   <div className="text-right text-[10px] font-mono shrink-0 border-l pl-3 border-slate-300">
-                    <div><strong>NPWP:</strong> {npwp || '61.289.845.2-404.000'}</div>
-                    <div><strong>NIB:</strong> {nib || '1410220080338'}</div>
-                    <div><strong>IUJK:</strong> {iujkNumber || '14102200803380001'}</div>
+                    <div><strong>NPWP:</strong> {npwp || '-'}</div>
+                    <div><strong>NIB:</strong> {nib || '-'}</div>
+                    <div><strong>IUJK:</strong> {iujkNumber || '-'}</div>
                   </div>
                 </div>
 

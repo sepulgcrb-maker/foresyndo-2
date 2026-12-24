@@ -64,7 +64,7 @@ export const StartDateSyncModal: React.FC<StartDateSyncModalProps> = ({
   dailyLogs,
   onApplySync,
 }) => {
-  const [newStartDate, setNewStartDate] = useState(project.startDate || '2026-09-01');
+  const [newStartDate, setNewStartDate] = useState(project.startDate || '2027-01-05');
   const [syncOptions, setSyncOptions] = useState<StartDateSyncOptions>(DEFAULT_SYNC_OPTIONS);
   const [isApplying, setIsApplying] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -72,7 +72,7 @@ export const StartDateSyncModal: React.FC<StartDateSyncModalProps> = ({
   // Sync state with prop if reopened
   React.useEffect(() => {
     if (isOpen) {
-      setNewStartDate(project.startDate || '2026-09-01');
+      setNewStartDate(project.startDate || '2027-01-05');
       setSuccessMessage(null);
     }
   }, [isOpen, project.startDate]);

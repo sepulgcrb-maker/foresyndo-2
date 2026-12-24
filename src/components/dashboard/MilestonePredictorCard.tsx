@@ -44,8 +44,8 @@ export const MilestonePredictorCard: React.FC<MilestonePredictorCardProps> = ({
 
   const activeDailyVelocity = Math.max(0.05, dailyVelocity * velocityMultiplier);
 
-  // Baseline start date for prediction calculations (defaults to 2026-08-31)
-  const baseDate = new Date('2026-08-31');
+  // Baseline start date for prediction calculations (defaults to 2027-01-05)
+  const baseDate = new Date('2027-01-05');
 
   // Define key project milestones
   const milestones: ProjectMilestone[] = [
@@ -54,32 +54,32 @@ export const MilestonePredictorCard: React.FC<MilestonePredictorCardProps> = ({
       title: 'Milestone 25%: Substruktur & Pondasi',
       category: 'Pondasi',
       targetPercent: 25,
-      plannedDate: '2026-11-15',
-      description: 'Penyelesaian tiang pancang, pile cap, dan galian tanah dasar.',
+      plannedDate: '2027-04-05',
+      description: 'Penyelesaian persiapan, pondasi bored pile, pile cap, dan awal struktur (Termin 2).',
     },
     {
       id: 'MS-2',
       title: 'Milestone 50%: Superstruktur & Topping Off',
       category: 'Struktur',
       targetPercent: 50,
-      plannedDate: '2027-01-31',
-      description: 'Struktur kolom, balok, pelat lantai beton bertulang, dan core lift.',
+      plannedDate: '2027-07-05',
+      description: 'Struktur kolom, balok, pelat lantai beton K-350, dan dinding inti (Termin 3).',
     },
     {
       id: 'MS-3',
       title: 'Milestone 75%: Pekerjaan Arsitektur & MEP',
       category: 'MEP & Arsitektur',
       targetPercent: 75,
-      plannedDate: '2027-04-15',
-      description: 'Dinding, finishing arsitektur, instalasi listrik, dan plumbing utama.',
+      plannedDate: '2027-10-05',
+      description: 'Dinding, finishing arsitektur, instalasi listrik, plumbing, fire fighting & lift (Termin 4).',
     },
     {
       id: 'MS-4',
       title: 'Milestone 100%: Serah Terima & Final Handover',
       category: 'Serah Terima',
       targetPercent: 100,
-      plannedDate: '2027-06-01',
-      description: 'Pengujian komisioning MEP, pembersihan akhir, dan BAST Pekerjaan.',
+      plannedDate: '2028-01-05',
+      description: 'Pengujian komisioning Sektor M, pembersihan akhir, dan BAST Final (Termin 6).',
     },
   ];
 

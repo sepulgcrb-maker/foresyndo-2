@@ -1015,7 +1015,7 @@ export const DocumentVisualViewer: React.FC<DocumentVisualViewerProps> = ({
                 </div>
                 <div className="border-r border-current pr-2">
                   <div className="text-[9px] uppercase font-bold opacity-75">Kontraktor Pelaksana:</div>
-                  <div className="font-bold">PT. GONG MBE LINK PAMUNGKAS</div>
+                  <div className="font-bold">PT. BUMI KARYA SARANAMAS</div>
                   <div className="text-[10px] opacity-80">Site Manager: EKO YULIANTO</div>
                 </div>
                 <div className="text-right flex flex-col justify-center">
@@ -1101,7 +1101,7 @@ export const DocumentVisualViewer: React.FC<DocumentVisualViewerProps> = ({
               PROYEK PEMBANGUNAN GEDUNG FORESYNDO 2
             </div>
             <div className="text-[11px] text-slate-400">
-              Lokasi: Kec. Jatitujuh, Kabupaten Majalengka, Jawa Barat &bull; Nilai Kontrak: Rp 14.461.760.981
+              Lokasi: Kec. Jatitujuh, Kabupaten Majalengka, Jawa Barat &bull; Nilai Kontrak: Rp 22.380.511.369
             </div>
           </div>
 

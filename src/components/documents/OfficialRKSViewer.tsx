@@ -464,7 +464,7 @@ export const OfficialRKSViewer: React.FC<OfficialRKSViewerProps> = ({
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
             <span>
               Dokumen RKS ini merupakan lampiran sah yang mengikat Kontrak No.{' '}
-              <strong className="text-slate-800 dark:text-slate-200">{project?.contractNumber || 'PR-2026-FGI-004'}</strong>
+              <strong className="text-slate-800 dark:text-slate-200">{project?.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}</strong>
             </span>
           </div>
 

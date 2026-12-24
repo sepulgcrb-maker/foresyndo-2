@@ -189,10 +189,10 @@ export const PaymentTermReminderAlert: React.FC<PaymentTermReminderAlertProps> =
 
   // Format share message for WhatsApp / Email
   const generateReminderMessage = (analysis: TerminDueAnalysis) => {
-    const contractorName = project.contractorProfile?.companyName || project.contractor || 'PT. GONG MBE LINK PAMUNGKAS';
+    const contractorName = project.contractorProfile?.companyName || project.contractor || 'PT. BUMI KARYA SARANAMAS';
     const bankInfo = project.contractorProfile?.bankAccountNumber
       ? `${project.contractorProfile.bankName || 'Bank'} No. Rek: ${project.contractorProfile.bankAccountNumber} a.n ${project.contractorProfile.bankAccountHolder || contractorName}`
-      : 'Bank Mandiri No. Rek: 137-00-1234567-8 a.n PT GONG MBE LINK PAMUNGKAS';
+      : 'Rekening Resmi PT. BUMI KARYA SARANAMAS (sesuai SPK Pasal 4 ayat 3)';
 
     return `*PENGINGAT RESMI TERMIN PEMBAYARAN PROYEK*
 *${project.name}*
