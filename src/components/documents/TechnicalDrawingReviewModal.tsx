@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { showToast } from '../common/AppDialogHost';
 import {
   X,
   CheckCircle2,
@@ -209,7 +210,7 @@ export const TechnicalDrawingReviewModal: React.FC<TechnicalDrawingReviewModalPr
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewComment.trim()) {
-      alert('Mohon tuliskan catatan review teknis pada gambar ini.');
+      showToast('Mohon tuliskan catatan review teknis pada gambar ini.', 'warning');
       return;
     }
 

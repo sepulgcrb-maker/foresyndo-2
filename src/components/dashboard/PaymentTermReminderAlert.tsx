@@ -76,12 +76,13 @@ export const PaymentTermReminderAlert: React.FC<PaymentTermReminderAlertProps> =
       // Determine due date fallback if not set
       let effectiveDueDate = term.dueDate || term.paymentDate;
       if (!effectiveDueDate) {
-        if (term.termNumber === 1) effectiveDueDate = '2026-09-30';
-        else if (term.termNumber === 2) effectiveDueDate = '2026-11-15';
-        else if (term.termNumber === 3) effectiveDueDate = '2027-01-10';
-        else if (term.termNumber === 4) effectiveDueDate = '2027-03-31';
-        else if (term.termNumber === 5) effectiveDueDate = '2027-06-30';
-        else effectiveDueDate = '2026-12-31';
+        if (term.termNumber === 1) effectiveDueDate = '2027-01-12';
+        else if (term.termNumber === 2) effectiveDueDate = '2027-04-05';
+        else if (term.termNumber === 3) effectiveDueDate = '2027-07-05';
+        else if (term.termNumber === 4) effectiveDueDate = '2027-10-05';
+        else if (term.termNumber === 5) effectiveDueDate = '2027-11-15';
+        else if (term.termNumber === 6) effectiveDueDate = '2028-01-05';
+        else effectiveDueDate = '2028-07-03';
       }
 
       if (term.status === 'Dibayar') {

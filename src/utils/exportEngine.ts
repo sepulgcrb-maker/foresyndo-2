@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
+import QRCode from 'qrcode';
 import {
   ProjectInfo,
   WorkItem,
@@ -13,9 +14,17 @@ import {
   PhotoCategory,
   PDFCustomExportOptions,
   RKSChapter,
+  CalendarEvent,
+  CalendarEventType,
+  SupplierPurchaseOrder,
+  WorkerItem,
+  WorkerAllocation,
+  EquipmentItem,
+  ContractorTransaction,
 } from '../types';
 import { OFFICIAL_RAB_DOCUMENT, OfficialRABDocument, INITIAL_PHOTOS } from '../data/initialData';
 import { OFFICIAL_RKS_CHAPTERS, RKS_META_INFO, RKSMetaInfo } from '../data/rksData';
+import { buildQRSignaturePayload, buildSignatureHash } from '../components/common/QRSignature';
 import {
   formatIDR,
   calculatePhysicalProgress,
@@ -24,6 +33,66 @@ import {
   calculateFinancialSummary,
   generateSCurveData,
 } from './calculations';
+
+/**
+ * Draw a crisp, scannable vector QR barcode signature directly on a jsPDF page (synchronous).
+ * Returns the Y coordinate right below the QR box (+ optional hash caption).
+ */
+function drawQRSignaturePDF(
+  doc: jsPDF,
+  payload: string,
+  centerX: number,
+  topY: number,
+  sizeMm = 14,
+  options?: { showLabel?: boolean; label?: string; showHash?: boolean }
+): number {
+  const pad = 0.9;
+  const boxSize = sizeMm + pad * 2;
+  const boxX = centerX - boxSize / 2;
+
+  // White framed backing for high scanner contrast
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(boxX, topY, boxSize, boxSize, 1, 1, 'FD');
+
+  const qr = QRCode.create(payload, { errorCorrectionLevel: 'M' });
+  const count = qr.modules.size;
+  const cell = sizeMm / count;
+  const startX = boxX + pad;
+  const startY = topY + pad;
+
+  doc.setFillColor(15, 23, 42);
+  for (let row = 0; row < count; row++) {
+    for (let col = 0; col < count; col++) {
+      if (qr.modules.get(row, col)) {
+        doc.rect(startX + col * cell, startY + row * cell, cell + 0.03, cell + 0.03, 'F');
+      }
+    }
+  }
+
+  let nextY = topY + boxSize;
+  const showLabel = options?.showLabel ?? false;
+  const showHash = options?.showHash ?? false;
+
+  if (showLabel) {
+    nextY += 2.3;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(4.6);
+    doc.setTextColor(4, 120, 87);
+    doc.text(options?.label || 'TTD QR Sah', centerX, nextY, { align: 'center' });
+  }
+  if (showHash) {
+    nextY += 2.0;
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(4.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(buildSignatureHash(payload), centerX, nextY, { align: 'center' });
+  }
+
+  return nextY;
+}
+
 
 /**
  * Generate official comprehensive Analisis Kurva-S PDF Document with embedded vector plot & weekly progression
@@ -279,30 +348,55 @@ export function generateSCurvePDF(
   doc.text('1. Lakukan penambahan jam kerja lembur malam (shift 2) untuk pekerjaan struktur lantai 2 & dinding.', 18, currentY + 9.5);
   doc.text('2. Prioritaskan pengadaan material besi D10 & Semen PCC melalui modul peringatan dini stok.', 18, currentY + 14);
 
-  // Signatures
-  const sigY = currentY + 23;
-  if (sigY + 24 < pageHeight) {
+  // Signatures with QR Barcodes
+  let sigY = currentY + 21;
+  if (sigY + 34 > pageHeight - 8) {
+    doc.addPage();
+    sigY = 24;
+  }
+  const sCurveDocRef = `KURVA-S/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+  const sCurveDate = new Date().toISOString().split('T')[0];
+  const sCurveCols = [
+    {
+      x: 40,
+      header: 'Dibuat Oleh,',
+      role: 'Kontraktor Pelaksana',
+      name: project.siteManager || 'EKO YULIANTO',
+    },
+    {
+      x: pageWidth / 2,
+      header: 'Diperiksa Oleh,',
+      role: 'Konsultan Pengawas (MK)',
+      name: project.consultantMK || 'SAEPUL ANWAR',
+    },
+    {
+      x: pageWidth - 40,
+      header: 'Disetujui Oleh,',
+      role: 'Pemberi Tugas (Owner)',
+      name: project.director || 'HASANUDIN',
+    },
+  ];
+  sCurveCols.forEach((col) => {
     doc.setFontSize(7.5);
     doc.setTextColor(...navyColor);
     doc.setFont('helvetica', 'bold');
-
-    doc.text('Dibuat Oleh,', 20, sigY);
-    doc.text('Kontraktor Pelaksana', 20, sigY + 4);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`( ${project.siteManager || 'EKO YULIANTO'} )`, 20, sigY + 19);
-
+    doc.text(col.header, col.x, sigY, { align: 'center' });
+    doc.text(col.role, col.x, sigY + 3.8, { align: 'center' });
+    const qrPayload = buildQRSignaturePayload({
+      role: col.role,
+      name: col.name,
+      docRef: sCurveDocRef,
+      signedAt: sCurveDate,
+    });
+    const afterQrY = drawQRSignaturePDF(doc, qrPayload, col.x, sigY + 5.5, 13, {
+      showLabel: true,
+      showHash: true,
+    });
+    doc.setFontSize(7.2);
+    doc.setTextColor(...navyColor);
     doc.setFont('helvetica', 'bold');
-    doc.text('Diperiksa Oleh,', pageWidth / 2 - 15, sigY);
-    doc.text('Konsultan Pengawas (MK)', pageWidth / 2 - 15, sigY + 4);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`( ${project.consultantMK || 'SAEPUL ANWAR'} )`, pageWidth / 2 - 15, sigY + 19);
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Disetujui Oleh,', pageWidth - 60, sigY);
-    doc.text(`Pemberi Tugas (Owner)`, pageWidth - 60, sigY + 4);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`( ${project.director || 'HASANUDIN'} )`, pageWidth - 60, sigY + 19);
-  }
+    doc.text(`( ${col.name} )`, col.x, afterQrY + 3.5, { align: 'center' });
+  });
 
   doc.save(`Analisis_Kurva_S_${project.name.replace(/[^a-zA-Z0-9]/g, '_')}_${viewGranularity}_${new Date().toISOString().split('T')[0]}.pdf`);
 }
@@ -497,48 +591,92 @@ export function generateTerminPDF(
     lastTableY + 18.5
   );
 
-  // Signatures Section at bottom
-  const sigY = Math.min(pageHeight - 35, lastTableY + 28);
-
-  doc.setFontSize(8);
-  doc.setTextColor(...navyColor);
-  doc.setFont('helvetica', 'bold');
+  // Signatures Section at bottom with QR Barcodes
+  let sigY = lastTableY + 24;
+  if (sigY + 38 > pageHeight - 8) {
+    doc.addPage();
+    sigY = 24;
+  }
+  const terminDocRef = `TERMIN/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+  const terminDate = new Date().toISOString().split('T')[0];
 
   // Left Signature - Site Manager & Finance
-  doc.text('Dibuat & Diajukan Oleh,', 25, sigY);
-  doc.text('Kontraktor Pelaksana (Site Manager)', 25, sigY + 4);
-  doc.setFont('helvetica', 'normal');
-  doc.text(project.siteManager || 'EKO YULIANTO', 25, sigY + 22);
-  doc.setFontSize(6.5);
-  doc.setTextColor(...grayColor);
-  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 25, sigY + 25);
-
-  // Right Signature - Direktur Owner
-  doc.setFontSize(8);
+  const leftX = 48;
+  doc.setFontSize(7.5);
   doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'bold');
-  doc.text('Disetujui Oleh,', pageWidth - 65, sigY);
-  doc.text(`Pemberi Tugas (Owner)`, pageWidth - 65, sigY + 4);
+  doc.text('Dibuat & Diajukan Oleh,', leftX, sigY, { align: 'center' });
+  doc.text('Kontraktor Pelaksana (Site Manager)', leftX, sigY + 3.8, { align: 'center' });
+  const smTerminQR = buildQRSignaturePayload({
+    role: 'Kontraktor Pelaksana (Site Manager)',
+    name: project.siteManager || 'EKO YULIANTO',
+    docRef: terminDocRef,
+    signedAt: terminDate,
+  });
+  const smAfterY = drawQRSignaturePDF(doc, smTerminQR, leftX, sigY + 5.5, 13.5, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFontSize(7.5);
+  doc.setTextColor(...navyColor);
+  doc.setFont('helvetica', 'bold');
+  doc.text(project.siteManager || 'EKO YULIANTO', leftX, smAfterY + 3.5, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.text(project.director || 'HASANUDIN', pageWidth - 65, sigY + 22);
-  doc.setFontSize(6.5);
+  doc.setFontSize(6.2);
   doc.setTextColor(...grayColor);
-  doc.text(project.owner || 'PT. FORESYNDO GLOBAL INDONESIA', pageWidth - 65, sigY + 25);
+  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', leftX, smAfterY + 6.5, { align: 'center' });
 
-  // Digital Verification Stamp
-  doc.setDrawColor(...emeraldColor);
-  doc.setLineWidth(0.4);
-  doc.roundedRect(pageWidth / 2 - 25, sigY - 2, 50, 24, 2, 2, 'D');
+  // Center - Digital Verification QR Stamp
+  const centerX = pageWidth / 2;
+  const vcrId = `VCR-FGI-${new Date().getFullYear()}-004`;
+  const vcrPayload = buildQRSignaturePayload({
+    role: 'Verifikasi Dokumen Resmi',
+    name: project.owner || 'PT. FORESYNDO GLOBAL INDONESIA',
+    docRef: vcrId,
+    signedAt: terminDate,
+  });
   doc.setFontSize(7);
   doc.setTextColor(...emeraldColor);
   doc.setFont('helvetica', 'bold');
-  doc.text('VERIFIKASI DIGITAL', pageWidth / 2, sigY + 4, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
+  doc.text('VERIFIKASI DIGITAL', centerX, sigY, { align: 'center' });
   doc.setFontSize(6);
-  doc.text('PT. FORESYNDO GLOBAL INDONESIA', pageWidth / 2, sigY + 8, { align: 'center' });
-  doc.text(`ID: VCR-FGI-${new Date().getFullYear()}-004`, pageWidth / 2, sigY + 12, { align: 'center' });
-  doc.text('STATUS: RESMI & SAH', pageWidth / 2, sigY + 16, { align: 'center' });
-  doc.text(`Hash: ${Math.random().toString(36).substring(2, 10).toUpperCase()}`, pageWidth / 2, sigY + 20, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...grayColor);
+  doc.text(`ID: ${vcrId}`, centerX, sigY + 3.8, { align: 'center' });
+  const vcrAfterY = drawQRSignaturePDF(doc, vcrPayload, centerX, sigY + 5.5, 13.5, {
+    showLabel: true,
+    label: 'STATUS: RESMI & SAH',
+    showHash: true,
+  });
+  doc.setFontSize(5.8);
+  doc.setTextColor(...grayColor);
+  doc.text(project.owner || 'PT. FORESYNDO GLOBAL INDONESIA', centerX, vcrAfterY + 3.5, { align: 'center' });
+
+  // Right Signature - Direktur Owner
+  const rightX = pageWidth - 48;
+  doc.setFontSize(7.5);
+  doc.setTextColor(...navyColor);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Disetujui Oleh,', rightX, sigY, { align: 'center' });
+  doc.text('Pemberi Tugas (Owner)', rightX, sigY + 3.8, { align: 'center' });
+  const ownerTerminQR = buildQRSignaturePayload({
+    role: 'Pemberi Tugas (Owner)',
+    name: project.director || 'HASANUDIN',
+    docRef: terminDocRef,
+    signedAt: terminDate,
+  });
+  const ownerAfterY = drawQRSignaturePDF(doc, ownerTerminQR, rightX, sigY + 5.5, 13.5, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFontSize(7.5);
+  doc.setTextColor(...navyColor);
+  doc.setFont('helvetica', 'bold');
+  doc.text(project.director || 'HASANUDIN', rightX, ownerAfterY + 3.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.2);
+  doc.setTextColor(...grayColor);
+  doc.text(project.owner || 'PT. FORESYNDO GLOBAL INDONESIA', rightX, ownerAfterY + 6.5, { align: 'center' });
 
   doc.save(`Laporan_Termin_Pembayaran_FORESYNDO2_${new Date().toISOString().split('T')[0]}.pdf`);
 }
@@ -647,22 +785,60 @@ export function generateTerminVoucherPDF(term: PaymentTerm, project: ProjectInfo
   doc.text('TOTAL NETTO DICAIRKAN / DITERIMA:', 20, 160);
   doc.text(formatIDR(term.netPayableValue), pageWidth - 20, 160, { align: 'right' });
 
-  // Signatures
-  const sigY = 180;
+  // Signatures with QR Barcodes
+  const sigY = 178;
+  const voucherRef = `VOUCHER-TERMIN-${term.termNumber}/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+  const voucherDate = term.paymentDate || new Date().toISOString().split('T')[0];
+
+  const vLeftX = 52;
   doc.setFontSize(8.5);
   doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'bold');
-
-  doc.text('Dibuat & Diverifikasi,', 25, sigY);
-  doc.text('Finance & Site Manager', 25, sigY + 5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(project.siteManager || 'EKO YULIANTO', 25, sigY + 26);
-
+  doc.text('Dibuat & Diverifikasi,', vLeftX, sigY, { align: 'center' });
+  doc.text('Finance & Site Manager', vLeftX, sigY + 4.5, { align: 'center' });
+  const smVoucherQR = buildQRSignaturePayload({
+    role: 'Finance & Site Manager',
+    name: project.siteManager || 'EKO YULIANTO',
+    docRef: voucherRef,
+    signedAt: voucherDate,
+  });
+  const vLeftAfterY = drawQRSignaturePDF(doc, smVoucherQR, vLeftX, sigY + 7, 17, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFontSize(8.5);
+  doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'bold');
-  doc.text('Disetujui Oleh,', pageWidth - 65, sigY);
-  doc.text(`Direktur Utama (Owner)`, pageWidth - 65, sigY + 5);
+  doc.text(project.siteManager || 'EKO YULIANTO', vLeftX, vLeftAfterY + 4.5, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.text(term.approvedBy || project.director || 'HASANUDIN', pageWidth - 65, sigY + 26);
+  doc.setFontSize(7);
+  doc.setTextColor(...grayColor);
+  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', vLeftX, vLeftAfterY + 8, { align: 'center' });
+
+  const vRightX = pageWidth - 52;
+  doc.setFontSize(8.5);
+  doc.setTextColor(...navyColor);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Disetujui Oleh,', vRightX, sigY, { align: 'center' });
+  doc.text('Direktur Utama (Owner)', vRightX, sigY + 4.5, { align: 'center' });
+  const ownerVoucherQR = buildQRSignaturePayload({
+    role: 'Direktur Utama (Owner)',
+    name: term.approvedBy || project.director || 'HASANUDIN',
+    docRef: voucherRef,
+    signedAt: voucherDate,
+  });
+  const vRightAfterY = drawQRSignaturePDF(doc, ownerVoucherQR, vRightX, sigY + 7, 17, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFontSize(8.5);
+  doc.setTextColor(...navyColor);
+  doc.setFont('helvetica', 'bold');
+  doc.text(term.approvedBy || project.director || 'HASANUDIN', vRightX, vRightAfterY + 4.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(...grayColor);
+  doc.text(project.owner || 'PT. FORESYNDO GLOBAL INDONESIA', vRightX, vRightAfterY + 8, { align: 'center' });
 
   doc.save(`Voucher_Termin_${term.termNumber}_${project.name.replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`);
 }
@@ -867,34 +1043,73 @@ export function generateOfficialRABPDF(
   const lastDetailY = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY + 8 : 220;
 
   // Check if we need new page for signatures
-  if (lastDetailY > pageHeight - 45) {
+  if (lastDetailY > pageHeight - 56) {
     doc.addPage();
     currentY = 20;
   } else {
     currentY = lastDetailY;
   }
 
-  // Verification & Signatures block
+  // Verification & Signatures block with QR Barcodes
+  const rabRef = `RAB-RESMI/${project?.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+  const rabSignDate = rabDoc.issueDate || new Date().toISOString().split('T')[0];
+
   doc.setFontSize(8);
   doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'normal');
   doc.text(rabDoc.locationDate || `Tanggal: ${rabDoc.issueDate}`, pageWidth - 20, currentY + 4, { align: 'right' });
 
-  doc.setFont('helvetica', 'bold');
   // Left - Kontraktor Pelaksana
-  doc.text('Kontraktor Pelaksana', 24, currentY + 12);
-  doc.text(rabContractor, 24, currentY + 16.5);
-  doc.text(rabContractorDir, 24, currentY + 34);
+  const rabLeftX = 52;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...navyColor);
+  doc.text('Kontraktor Pelaksana', rabLeftX, currentY + 11, { align: 'center' });
+  doc.text(rabContractor, rabLeftX, currentY + 15, { align: 'center' });
+  const contractorRabQR = buildQRSignaturePayload({
+    role: `Kontraktor Pelaksana (${rabContractor})`,
+    name: rabContractorDir,
+    docRef: rabRef,
+    signedAt: rabSignDate,
+  });
+  const rabLeftAfterY = drawQRSignaturePDF(doc, contractorRabQR, rabLeftX, currentY + 17.5, 16, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...navyColor);
+  doc.text(rabContractorDir, rabLeftX, rabLeftAfterY + 3.8, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.text('Direktur Utama', 24, currentY + 38.5);
+  doc.setFontSize(7);
+  doc.setTextColor(...grayColor);
+  doc.text('Direktur Utama', rabLeftX, rabLeftAfterY + 7.2, { align: 'center' });
 
   // Right - Pemilik Proyek (Owner)
+  const rabRightX = pageWidth - 52;
   doc.setFont('helvetica', 'bold');
-  doc.text('Pemilik Proyek', pageWidth - 78, currentY + 12);
-  doc.text(rabOwner, pageWidth - 78, currentY + 16.5);
-  doc.text(rabOwnerDir, pageWidth - 78, currentY + 34);
+  doc.setFontSize(8);
+  doc.setTextColor(...navyColor);
+  doc.text('Pemilik Proyek', rabRightX, currentY + 11, { align: 'center' });
+  doc.text(rabOwner, rabRightX, currentY + 15, { align: 'center' });
+  const ownerRabQR = buildQRSignaturePayload({
+    role: `Pemilik Proyek (${rabOwner})`,
+    name: rabOwnerDir,
+    docRef: rabRef,
+    signedAt: rabSignDate,
+  });
+  const rabRightAfterY = drawQRSignaturePDF(doc, ownerRabQR, rabRightX, currentY + 17.5, 16, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...navyColor);
+  doc.text(rabOwnerDir, rabRightX, rabRightAfterY + 3.8, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.text('Direktur Utama', pageWidth - 78, currentY + 38.5);
+  doc.setFontSize(7);
+  doc.setTextColor(...grayColor);
+  doc.text('Direktur Utama', rabRightX, rabRightAfterY + 7.2, { align: 'center' });
 
   doc.save(`Dokumen_RAB_Resmi_${(project?.name || rabDoc.projectName).replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`);
 }
@@ -1691,69 +1906,95 @@ export async function generatePDFReport(
   // SIGNATURES SECTION
   // =========================================================================
   if (customOptions?.includeSignatures !== false) {
-    if (nextSectionY + 40 > pageHeight - 15) {
+    if (nextSectionY + 48 > pageHeight - 15) {
       doc.addPage();
       nextSectionY = 25;
     }
 
     const sigY = nextSectionY + 10;
-    doc.setFontSize(8.5);
-    doc.setTextColor(...navyColor);
+    const reportRef = `LAP-${reportType.toUpperCase()}/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+    const reportSignDate = new Date().toISOString().split('T')[0];
 
     const includeSiteManager = customOptions?.signatories?.siteManager !== false;
     const includeDirector = customOptions?.signatories?.director !== false;
     const includeSupervisoryMK = customOptions?.signatories?.supervisoryMK === true;
 
+    const renderReportSigCol = (
+      centerX: number,
+      header: string,
+      role: string,
+      name: string,
+      company: string
+    ) => {
+      doc.setFontSize(8);
+      doc.setTextColor(...navyColor);
+      doc.setFont('helvetica', 'bold');
+      doc.text(header, centerX, sigY, { align: 'center' });
+      doc.text(role, centerX, sigY + 4, { align: 'center' });
+      const qrPayload = buildQRSignaturePayload({
+        role,
+        name,
+        docRef: reportRef,
+        signedAt: reportSignDate,
+      });
+      const afterQrY = drawQRSignaturePDF(doc, qrPayload, centerX, sigY + 6, 14, {
+        showLabel: true,
+        showHash: true,
+      });
+      doc.setFontSize(7.8);
+      doc.setTextColor(...navyColor);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`( ${name} )`, centerX, afterQrY + 3.6, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.2);
+      doc.setTextColor(...grayColor);
+      doc.text(company, centerX, afterQrY + 6.8, { align: 'center' });
+    };
+
     if (includeSupervisoryMK) {
       // 3 Signatures: Kontraktor, Konsultan Pengawas (MK), Owner/Direktur
       const colW = (pageWidth - 28) / 3;
-
-      // Col 1 - Kontraktor Pelaksana
-      doc.setFont('helvetica', 'bold');
-      doc.text('Dibuat Oleh,', 14 + colW * 0.1, sigY);
-      doc.text('Kontraktor Pelaksana', 14 + colW * 0.1, sigY + 4.5);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`( ${project.siteManager || 'EKO YULIANTO'} )`, 14 + colW * 0.1, sigY + 23);
-      doc.setFontSize(6.5);
-      doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 14 + colW * 0.1, sigY + 26.5);
-
-      // Col 2 - Konsultan Pengawas / MK
-      doc.setFont('helvetica', 'bold');
-      doc.text('Diperiksa Oleh,', 14 + colW * 1.1, sigY);
-      doc.text('Konsultan Pengawas (MK)', 14 + colW * 1.1, sigY + 4.5);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`( ${project.consultantMK || 'SAEPUL ANWAR'} )`, 14 + colW * 1.1, sigY + 23);
-      doc.setFontSize(6.5);
-      doc.text('PT. BENNATIN SURYA CIPTA', 14 + colW * 1.1, sigY + 26.5);
-
-      // Col 3 - Pemberi Tugas (Owner)
-      doc.setFont('helvetica', 'bold');
-      doc.text('Disetujui Oleh,', 14 + colW * 2.1, sigY);
-      doc.text(`Pemberi Tugas (Owner)`, 14 + colW * 2.1, sigY + 4.5);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`( ${project.director || 'HASANUDIN'} )`, 14 + colW * 2.1, sigY + 23);
-      doc.setFontSize(6.5);
-      doc.text(project.owner || 'PT. FORESYNDO GLOBAL INDONESIA', 14 + colW * 2.1, sigY + 26.5);
+      renderReportSigCol(
+        14 + colW * 0.5,
+        'Dibuat Oleh,',
+        'Kontraktor Pelaksana',
+        project.siteManager || 'EKO YULIANTO',
+        project.contractor || 'PT. BUMI KARYA SARANAMAS'
+      );
+      renderReportSigCol(
+        14 + colW * 1.5,
+        'Diperiksa Oleh,',
+        'Konsultan Pengawas (MK)',
+        project.consultantMK || 'SAEPUL ANWAR',
+        'PT. BENNATIN SURYA CIPTA'
+      );
+      renderReportSigCol(
+        14 + colW * 2.5,
+        'Disetujui Oleh,',
+        'Pemberi Tugas (Owner)',
+        project.director || 'HASANUDIN',
+        project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'
+      );
     } else {
       // Standard 2 Signatures
       if (includeSiteManager) {
-        doc.setFont('helvetica', 'bold');
-        doc.text('Dibuat Oleh,', 25, sigY);
-        doc.text('Kontraktor Pelaksana', 25, sigY + 4.5);
-        doc.setFont('helvetica', 'normal');
-        doc.text(`( ${project.siteManager || 'EKO YULIANTO'} )`, 25, sigY + 23);
-        doc.setFontSize(6.5);
-        doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', 25, sigY + 26.5);
+        renderReportSigCol(
+          48,
+          'Dibuat Oleh,',
+          'Kontraktor Pelaksana',
+          project.siteManager || 'EKO YULIANTO',
+          project.contractor || 'PT. BUMI KARYA SARANAMAS'
+        );
       }
 
       if (includeDirector) {
-        doc.setFont('helvetica', 'bold');
-        doc.text('Disetujui Oleh,', pageWidth - 65, sigY);
-        doc.text(`Pemberi Tugas (Owner)`, pageWidth - 65, sigY + 4.5);
-        doc.setFont('helvetica', 'normal');
-        doc.text(`( ${project.director || 'HASANUDIN'} )`, pageWidth - 65, sigY + 23);
-        doc.setFontSize(6.5);
-        doc.text(project.owner || 'PT. FORESYNDO GLOBAL INDONESIA', pageWidth - 65, sigY + 26.5);
+        renderReportSigCol(
+          pageWidth - 48,
+          'Disetujui Oleh,',
+          'Pemberi Tugas (Owner)',
+          project.director || 'HASANUDIN',
+          project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'
+        );
       }
     }
   }
@@ -2176,7 +2417,7 @@ export function generateBASTPDF(
       name: contractorName,
       position: bast.contractorPosition || 'Site Manager Lapangan',
       signed: bast.contractorSignature.signed,
-      signedAt: bast.contractorSignature.signedAt || '2026-05-18 14:30 WIB',
+      signedAt: bast.contractorSignature.signedAt || '2028-01-03 14:30 WIB',
       signatureData: bast.contractorSignature.signatureData,
       roleTag: 'KONTRAKTOR PELAKSANA',
       hashPrefix: 'KTR',
@@ -2187,7 +2428,7 @@ export function generateBASTPDF(
       name: mkName,
       position: 'Team Leader Konsultan MK',
       signed: bast.mkSignature.signed,
-      signedAt: bast.mkSignature.signedAt || '2026-05-19 10:15 WIB',
+      signedAt: bast.mkSignature.signedAt || '2028-01-04 10:15 WIB',
       signatureData: bast.mkSignature.signatureData,
       roleTag: 'KONSULTAN MANAJEMEN KONSTRUKSI',
       hashPrefix: 'MK',
@@ -2198,7 +2439,7 @@ export function generateBASTPDF(
       name: ownerName,
       position: 'Direktur Utama PT. FORESYNDO GLOBAL INDONESIA',
       signed: bast.ownerSignature.signed,
-      signedAt: bast.ownerSignature.signedAt || '2026-05-20 09:00 WIB',
+      signedAt: bast.ownerSignature.signedAt || '2028-01-05 09:00 WIB',
       signatureData: bast.ownerSignature.signatureData,
       roleTag: 'PENGEMBANG & PEMILIK PROYEK',
       hashPrefix: 'DIR',
@@ -2244,38 +2485,17 @@ export function generateBASTPDF(
     doc.roundedRect(colX + 3, innerSigY, colWidth - 6, innerSigH, 1, 1, 'D');
 
     if (sig.signed) {
-      let imageRendered = false;
-      if (sig.signatureData && sig.signatureData.startsWith('data:image/')) {
-        try {
-          doc.addImage(sig.signatureData, 'PNG', colX + 8, innerSigY + 1.5, colWidth - 16, innerSigH - 3);
-          imageRendered = true;
-        } catch {
-          imageRendered = false;
-        }
-      }
-
-      if (!imageRendered) {
-        // Render elegant stylized cursive specimen
-        doc.setFont('helvetica', 'bolditalic');
-        doc.setTextColor(...sig.accentColor);
-        doc.setFontSize(9);
-        doc.text(sig.name, colX + colWidth / 2, innerSigY + 8, { align: 'center' });
-
-        // Stylized pen flourish line
-        doc.setDrawColor(...sig.accentColor);
-        doc.setLineWidth(0.4);
-        doc.line(colX + 10, innerSigY + 10, colX + colWidth - 10, innerSigY + 10);
-
-        // Verification Pill Badge
-        doc.setFillColor(220, 252, 231);
-        doc.roundedRect(colX + 6, innerSigY + 12, colWidth - 12, 5.5, 1, 1, 'F');
-        doc.setDrawColor(187, 247, 208);
-        doc.roundedRect(colX + 6, innerSigY + 12, colWidth - 12, 5.5, 1, 1, 'D');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(5.5);
-        doc.setTextColor(21, 128, 61);
-        doc.text('✓ TERVERIFIKASI DIGITAL', colX + colWidth / 2, innerSigY + 16, { align: 'center' });
-      }
+      // Always render a crisp scannable QR barcode digital signature
+      const qrPayload = buildQRSignaturePayload({
+        role: sig.roleTag,
+        name: sig.name,
+        docRef: bast.submissionNumber || bast.submissionId,
+        signedAt: sig.signedAt,
+      });
+      drawQRSignaturePDF(doc, qrPayload, colX + colWidth / 2, innerSigY + 1.1, 14.5, {
+        showLabel: true,
+        label: 'TTD QR Sah',
+      });
 
       // Timestamp & Hash code below signature area
       doc.setFont('helvetica', 'normal');
@@ -2285,7 +2505,7 @@ export function generateBASTPDF(
 
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(...navyColor);
-      doc.text(`Hash: E-SIGN-${sig.hashPrefix}-${bast.submissionId.slice(-6).toUpperCase()}`, colX + colWidth / 2, sigBoxY + 42.5, {
+      doc.text(`ID: ${buildSignatureHash(qrPayload)}`, colX + colWidth / 2, sigBoxY + 42.5, {
         align: 'center',
       });
     } else {
@@ -2483,8 +2703,8 @@ export function generateProjectDocumentPDF(
     }
   }
 
-  // Tripartit Signatures Section
-  if (currentY + 45 > pageHeight - 20) {
+  // Tripartit Signatures Section with QR Barcodes
+  if (currentY + 52 > pageHeight - 16) {
     doc.addPage();
     currentY = 20;
   }
@@ -2520,10 +2740,11 @@ export function generateProjectDocumentPDF(
   ];
 
   const colWidth = (pageWidth - 28 - 6) / 3;
-  const boxHeight = 28;
+  const boxHeight = 39;
 
   signatories.forEach((sig, idx) => {
     const boxX = 14 + idx * (colWidth + 3);
+    const colCenterX = boxX + colWidth / 2;
     doc.setFillColor(248, 250, 252);
     doc.roundedRect(boxX, currentY, colWidth, boxHeight, 1.5, 1.5, 'F');
     doc.setDrawColor(226, 232, 240);
@@ -2532,44 +2753,46 @@ export function generateProjectDocumentPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7);
     doc.setTextColor(...navyColor);
-    doc.text(sig.role, boxX + colWidth / 2, currentY + 4.5, { align: 'center' });
+    doc.text(sig.role, colCenterX, currentY + 4.5, { align: 'center' });
 
     if (sig.signed) {
-      doc.setFillColor(236, 253, 245);
-      doc.roundedRect(boxX + 4, currentY + 7, colWidth - 8, 9, 1, 1, 'F');
-      doc.setDrawColor(...emeraldColor);
-      doc.roundedRect(boxX + 4, currentY + 7, colWidth - 8, 9, 1, 1, 'D');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.5);
-      doc.setTextColor(...emeraldColor);
-      doc.text('[TERVERIFIKASI DIGITAL]', boxX + colWidth / 2, currentY + 11.5, { align: 'center' });
+      const qrPayload = buildQRSignaturePayload({
+        role: sig.role,
+        name: sig.name,
+        docRef: docItem.documentNumber || docItem.title,
+        signedAt: sig.time,
+      });
+      drawQRSignaturePDF(doc, qrPayload, colCenterX, currentY + 6.5, 14.5, {
+        showLabel: true,
+        label: 'TTD QR Sah',
+        showHash: true,
+      });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(5);
+      doc.setFontSize(4.7);
       doc.setTextColor(...grayColor);
-      doc.text(`Waktu: ${sig.time}`, boxX + colWidth / 2, currentY + 14.5, { align: 'center' });
+      doc.text(`Waktu: ${sig.time}`, colCenterX, currentY + 28.5, { align: 'center' });
     } else {
       doc.setFillColor(254, 242, 242);
-      doc.roundedRect(boxX + 4, currentY + 7, colWidth - 8, 9, 1, 1, 'F');
+      doc.roundedRect(boxX + 4, currentY + 9, colWidth - 8, 12, 1, 1, 'F');
       doc.setDrawColor(...redColor);
-      doc.roundedRect(boxX + 4, currentY + 7, colWidth - 8, 9, 1, 1, 'D');
+      doc.roundedRect(boxX + 4, currentY + 9, colWidth - 8, 12, 1, 1, 'D');
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.5);
       doc.setTextColor(...redColor);
-      doc.text('[MENUNGGU APPROVAL]', boxX + colWidth / 2, currentY + 13, { align: 'center' });
+      doc.text('[MENUNGGU APPROVAL]', colCenterX, currentY + 16, { align: 'center' });
     }
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(...navyColor);
-    doc.text(sig.name, boxX + colWidth / 2, currentY + 21, { align: 'center' });
+    doc.text(sig.name, colCenterX, currentY + 32.5, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.5);
+    doc.setFontSize(5.2);
     doc.setTextColor(...grayColor);
-    doc.text(sig.position, boxX + colWidth / 2, currentY + 25, { align: 'center' });
+    doc.text(sig.position, colCenterX, currentY + 36, { align: 'center' });
   });
 
   currentY += boxHeight + 6;
@@ -2777,45 +3000,52 @@ export function generateOfficialRKSPDF(
     body: chapterRows,
   });
 
-  // Tripartite Signatures on Page 1
-  // @ts-ignore
-  const sigY = Math.min(pageHeight - 48, Math.max((doc as any).lastAutoTable.finalY + 6, pageHeight - 55));
+  // Tripartite Signatures on Page 1 with QR Barcodes
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sigY = Math.min(pageHeight - 54, Math.max((doc as any).lastAutoTable.finalY + 5, pageHeight - 58));
   doc.setFillColor(248, 250, 252);
-  doc.roundedRect(14, sigY, pageWidth - 28, 32, 2, 2, 'F');
+  doc.roundedRect(14, sigY, pageWidth - 28, 41, 2, 2, 'F');
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, sigY, pageWidth - 28, 32, 2, 2, 'D');
+  doc.roundedRect(14, sigY, pageWidth - 28, 41, 2, 2, 'D');
 
   doc.setFontSize(7.5);
   doc.setTextColor(...navyColor);
   doc.setFont('helvetica', 'bold');
-  doc.text('PERSETUJUAN & PENGESAHAN DOKUMEN RKS TRIPARTIT:', 18, sigY + 5.5);
+  doc.text('PERSETUJUAN & PENGESAHAN DOKUMEN RKS TRIPARTIT:', 18, sigY + 5.2);
 
   const colWidth = (pageWidth - 36) / 3;
   meta.tripartiteSignatories.forEach((sig, idx) => {
-    const colX = 18 + idx * colWidth;
+    const colCenterX = 18 + idx * colWidth + colWidth / 2;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
+    doc.setFontSize(6.8);
     doc.setTextColor(...navyColor);
-    doc.text(sig.role, colX, sigY + 11);
+    doc.text(sig.role, colCenterX, sigY + 9.5, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6);
+    doc.setFontSize(5.5);
     doc.setTextColor(...grayColor);
-    doc.text(sig.organization, colX, sigY + 14.5);
+    doc.text(sig.organization, colCenterX, sigY + 12.5, { align: 'center' });
+
+    const rksQrPayload = buildQRSignaturePayload({
+      role: sig.role,
+      name: sig.name,
+      docRef: meta.documentNumber || 'RKS-WISMA-FORESYNDO',
+      signedAt: sig.date,
+    });
+    const afterQrY = drawQRSignaturePDF(doc, rksQrPayload, colCenterX, sigY + 14, 13, {
+      showLabel: true,
+      label: 'TTD QR Sah',
+      showHash: true,
+    });
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(16, 185, 129);
-    doc.text('[TERVERIFIKASI & DITANDATANGANI]', colX, sigY + 21);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(...darkTextColor);
-    doc.text(sig.name, colX, sigY + 26);
+    doc.text(sig.name, colCenterX, afterQrY + 3.0, { align: 'center' });
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6);
+    doc.setFontSize(5.4);
     doc.setTextColor(...grayColor);
-    doc.text(`Tanggal: ${sig.date}`, colX, sigY + 29.5);
+    doc.text(`Tanggal: ${sig.date}`, colCenterX, afterQrY + 5.6, { align: 'center' });
   });
 
   renderFooter();
@@ -2880,6 +3110,1846 @@ export function generateOfficialRKSPDF(
   const safeFileName = (project?.name || 'FORESYNDO_2').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`Buku_RKS_Resmi_${safeFileName}_Rev01.pdf`);
 }
+
+export interface CalendarPDFExportOptions {
+  scope: 'month' | 'full';
+  activeMonthDate: Date;
+  filterSummary?: string;
+}
+
+const ID_MONTHS = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+const ID_DAYS_SHORT = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+function formatIDDateShort(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const year = Number(parts[0]);
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  if (!Number.isFinite(year) || monthIdx < 0 || monthIdx > 11 || !Number.isFinite(day)) {
+    return isoDate;
+  }
+  return `${String(day).padStart(2, '0')} ${ID_MONTHS[monthIdx].slice(0, 3)} ${year}`;
+}
+
+function getCalendarTypeMeta(type: CalendarEventType): {
+  label: string;
+  bg: [number, number, number];
+  fg: [number, number, number];
+  border: [number, number, number];
+} {
+  switch (type) {
+    case 'milestone':
+      return { label: 'Milestone', bg: [243, 232, 255], fg: [107, 33, 168], border: [216, 180, 254] };
+    case 'payment':
+      return { label: 'Termin', bg: [209, 250, 229], fg: [6, 95, 70], border: [110, 231, 183] };
+    case 'inspection':
+      return { label: 'Inspeksi', bg: [219, 234, 254], fg: [30, 64, 175], border: [147, 197, 253] };
+    case 'material':
+      return { label: 'Material', bg: [254, 243, 199], fg: [146, 64, 14], border: [252, 211, 77] };
+    case 'meeting':
+    default:
+      return { label: 'Rapat/K3', bg: [255, 237, 213], fg: [154, 52, 18], border: [253, 186, 116] };
+  }
+}
+
+function buildCalendarMonthCells(year: number, monthIdx: number): Date[] {
+  const firstOfMonth = new Date(year, monthIdx, 1);
+  const lastOfMonth = new Date(year, monthIdx + 1, 0);
+  // Monday-first offset: Sun(0) -> 6, Mon(1) -> 0, ...
+  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const start = new Date(year, monthIdx, 1 - startOffset);
+  const endOffset = (7 - ((lastOfMonth.getDay() + 6) % 7) - 1 + 7) % 7;
+  const end = new Date(year, monthIdx, lastOfMonth.getDate() + endOffset);
+
+  const cells: Date[] = [];
+  const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  while (cur <= end) {
+    cells.push(new Date(cur.getFullYear(), cur.getMonth(), cur.getDate()));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return cells;
+}
+
+function toIsoYMD(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Generate printable Landscape A4 Project Calendar PDF with monthly grid matrix,
+ * full chronological agenda table, and tripartit QR barcode signatures.
+ */
+export function generateProjectCalendarPDF(
+  project: ProjectInfo,
+  events: CalendarEvent[],
+  options: CalendarPDFExportOptions
+) {
+  const doc = new jsPDF('l', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2; // 269mm
+
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const emeraldColor: [number, number, number] = [16, 185, 129];
+  const redColor: [number, number, number] = [220, 38, 38];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const borderColor: [number, number, number] = [203, 213, 225];
+
+  const sortedEvents = [...events]
+    .filter((e) => e.date && /^\d{4}-\d{2}-\d{2}$/.test(e.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+
+  // Group events by YYYY-MM-DD
+  const eventsByDay = new Map<string, CalendarEvent[]>();
+  sortedEvents.forEach((ev) => {
+    const list = eventsByDay.get(ev.date) || [];
+    list.push(ev);
+    eventsByDay.set(ev.date, list);
+  });
+
+  const activeYear = options.activeMonthDate.getFullYear();
+  const activeMonthIdx = options.activeMonthDate.getMonth();
+  const scopeLabel =
+    options.scope === 'month'
+      ? `${ID_MONTHS[activeMonthIdx]} ${activeYear}`
+      : `Seluruh Periode Proyek (${formatIDDateShort(project.startDate)} – ${formatIDDateShort(project.targetEndDate)})`;
+
+  const calendarDocRef = `KALENDER/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+  const printedDate = new Date().toISOString().split('T')[0];
+
+  const renderBanner = (subtitle: string) => {
+    doc.setFillColor(...navyColor);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+    doc.setFillColor(...orangeColor);
+    doc.rect(0, 23, pageWidth, 1.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.text('KALENDER PROYEK & JADWAL AGENDA PELAKSANAAN', marginX, 9.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    doc.text(
+      `${project.name}  |  Lokasi: ${project.location || 'Jatitujuh, Majalengka'}  |  No. Kontrak: ${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`,
+      marginX,
+      14.5
+    );
+    doc.text(
+      `Owner: ${project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'}  |  Kontraktor: ${project.contractor || 'PT. BUMI KARYA SARANAMAS'}  |  Periode: ${formatIDDateShort(project.startDate)} s/d ${formatIDDateShort(project.targetEndDate)}`,
+      marginX,
+      19
+    );
+
+    // Right badge
+    doc.setFillColor(...orangeColor);
+    doc.roundedRect(pageWidth - marginX - 66, 6, 66, 12, 1.5, 1.5, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text(subtitle, pageWidth - marginX - 33, 11.2, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6);
+    doc.text(
+      options.filterSummary ? `Filter: ${options.filterSummary}` : 'Semua Kategori & Status',
+      pageWidth - marginX - 33,
+      15.5,
+      { align: 'center' }
+    );
+  };
+
+  // Helper to draw one monthly calendar grid page
+  const renderMonthMatrixPage = (year: number, monthIdx: number, isFirstPage: boolean) => {
+    if (!isFirstPage) doc.addPage('a4', 'l');
+    const monthTitle = `${ID_MONTHS[monthIdx]} ${year}`;
+    renderBanner(monthTitle.toUpperCase());
+
+    const monthPrefix = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+    const monthEvents = sortedEvents.filter((e) => e.date.startsWith(monthPrefix));
+    const critCount = monthEvents.filter((e) => e.status === 'Kritis').length;
+    const mileCount = monthEvents.filter((e) => e.type === 'milestone').length;
+    const payCount = monthEvents.filter((e) => e.type === 'payment').length;
+    const inspCount = monthEvents.filter((e) => e.type === 'inspection').length;
+    const matCount = monthEvents.filter((e) => e.type === 'material').length;
+
+    // Compact KPI strip
+    const kpiY = 27.5;
+    const kpiH = 11.5;
+    const kpis = [
+      { label: 'TOTAL AGENDA', value: `${monthEvents.length} Event`, color: navyColor },
+      { label: 'KRITIS / DEADLINE', value: `${critCount} Item`, color: critCount > 0 ? redColor : emeraldColor },
+      { label: 'MILESTONE SEKTOR', value: `${mileCount} Item`, color: [107, 33, 168] as [number, number, number] },
+      { label: 'TERMIN PEMBAYARAN', value: `${payCount} Item`, color: emeraldColor },
+      { label: 'INSPEKSI & BAST', value: `${inspCount} Item`, color: [30, 64, 175] as [number, number, number] },
+      { label: 'PENGIRIMAN MATERIAL', value: `${matCount} Item`, color: [180, 83, 9] as [number, number, number] },
+    ];
+    const kpiGap = 2.5;
+    const kpiW = (contentW - kpiGap * (kpis.length - 1)) / kpis.length;
+    kpis.forEach((kpi, idx) => {
+      const kx = marginX + idx * (kpiW + kpiGap);
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(...borderColor);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(kx, kpiY, kpiW, kpiH, 1.2, 1.2, 'FD');
+      doc.setFillColor(...kpi.color);
+      doc.rect(kx, kpiY, 1.6, kpiH, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.4);
+      doc.setTextColor(...grayColor);
+      doc.text(kpi.label, kx + 4, kpiY + 4.2);
+      doc.setFontSize(9.5);
+      doc.setTextColor(...kpi.color);
+      doc.text(kpi.value, kx + 4, kpiY + 9.1);
+    });
+
+    // Grid layout
+    const cells = buildCalendarMonthCells(year, monthIdx);
+    const numRows = Math.ceil(cells.length / 7);
+    const gridTop = 42;
+    const headerH = 6.5;
+    const legendReserved = 13;
+    const footerReserved = 10;
+    const gridAvailableH = pageHeight - gridTop - headerH - legendReserved - footerReserved;
+    const colW = contentW / 7;
+    const rowH = gridAvailableH / numRows;
+
+    // Weekday headers (Monday -> Sunday)
+    ID_DAYS_SHORT.forEach((dayName, idx) => {
+      const hx = marginX + idx * colW;
+      doc.setFillColor(idx === 6 ? 153 : 15, idx === 6 ? 27 : 23, idx === 6 ? 27 : 42);
+      doc.rect(hx, gridTop, colW, headerH, 'F');
+      doc.setDrawColor(71, 85, 105);
+      doc.setLineWidth(0.2);
+      doc.rect(hx, gridTop, colW, headerH, 'D');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(255, 255, 255);
+      doc.text(dayName.toUpperCase(), hx + colW / 2, gridTop + 4.4, { align: 'center' });
+    });
+
+    // Day cells
+    const maxPills = rowH >= 26 ? 4 : rowH >= 21 ? 3 : 2;
+    for (let r = 0; r < numRows; r++) {
+      for (let c = 0; c < 7; c++) {
+        const cellDate = cells[r * 7 + c];
+        const cellIso = toIsoYMD(cellDate);
+        const inCurrentMonth = cellDate.getMonth() === monthIdx;
+        const isSunday = c === 6;
+        const isProjectStart = cellIso === project.startDate;
+        const isProjectEnd = cellIso === project.targetEndDate;
+
+        const cx = marginX + c * colW;
+        const cy = gridTop + headerH + r * rowH;
+
+        if (!inCurrentMonth) {
+          doc.setFillColor(241, 245, 249);
+        } else if (isProjectStart || isProjectEnd) {
+          doc.setFillColor(255, 247, 237);
+        } else if (isSunday) {
+          doc.setFillColor(254, 242, 242);
+        } else {
+          doc.setFillColor(255, 255, 255);
+        }
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.2);
+        doc.rect(cx, cy, colW, rowH, 'FD');
+
+        // Day number
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        if (!inCurrentMonth) {
+          doc.setTextColor(148, 163, 184);
+        } else if (isSunday) {
+          doc.setTextColor(185, 28, 28);
+        } else {
+          doc.setTextColor(...navyColor);
+        }
+        doc.text(String(cellDate.getDate()), cx + 2, cy + 4.3);
+
+        // Start / End project marker badge
+        if (isProjectStart || isProjectEnd) {
+          const markerLabel = isProjectStart ? 'MULAI' : 'SELESAI';
+          doc.setFillColor(...orangeColor);
+          doc.roundedRect(cx + colW - 14.5, cy + 1.2, 13, 3.6, 0.8, 0.8, 'F');
+          doc.setTextColor(255, 255, 255);
+          doc.setFontSize(4.4);
+          doc.setFont('helvetica', 'bold');
+          doc.text(markerLabel, cx + colW - 8, cy + 3.6, { align: 'center' });
+        }
+
+        // Event pills inside day cell
+        const dayEvs = eventsByDay.get(cellIso) || [];
+        const visibleEvs = dayEvs.slice(0, maxPills);
+        let pillY = cy + 6.0;
+        const pillH = Math.min(4.6, (rowH - 8.5) / Math.max(maxPills, 1) - 0.5);
+
+        visibleEvs.forEach((ev) => {
+          if (pillY + pillH > cy + rowH - 2.6) return;
+          const style = getCalendarTypeMeta(ev.type);
+          doc.setFillColor(...style.bg);
+          doc.setDrawColor(...style.border);
+          doc.setLineWidth(0.15);
+          doc.roundedRect(cx + 1.2, pillY, colW - 2.4, pillH, 0.6, 0.6, 'FD');
+
+          // Small status dot for Kritis
+          if (ev.status === 'Kritis') {
+            doc.setFillColor(...redColor);
+            doc.circle(cx + 2.6, pillY + pillH / 2, 0.65, 'F');
+          }
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(4.6);
+          doc.setTextColor(...style.fg);
+          const textX = ev.status === 'Kritis' ? cx + 3.9 : cx + 2.1;
+          const maxChars = Math.floor((colW - (textX - cx) - 2) / 1.0);
+          const shortTitle =
+            ev.title.length > maxChars ? ev.title.slice(0, Math.max(6, maxChars - 1)) + '…' : ev.title;
+          doc.text(shortTitle, textX, pillY + pillH * 0.68);
+          pillY += pillH + 0.6;
+        });
+
+        if (dayEvs.length > visibleEvs.length) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(4.5);
+          doc.setTextColor(...grayColor);
+          doc.text(
+            `+${dayEvs.length - visibleEvs.length} agenda lainnya`,
+            cx + 2,
+            cy + rowH - 1.2
+          );
+        }
+      }
+    }
+
+    // Color legend strip
+    const legendY = gridTop + headerH + gridAvailableH + 4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6);
+    doc.setTextColor(...navyColor);
+    doc.text('KETERANGAN:', marginX, legendY + 2.8);
+
+    const legendItems: { label: string; type: CalendarEventType }[] = [
+      { label: 'Milestone Sektor', type: 'milestone' },
+      { label: 'Termin Pembayaran', type: 'payment' },
+      { label: 'Inspeksi & BAST', type: 'inspection' },
+      { label: 'Pengiriman Material', type: 'material' },
+      { label: 'Rapat & K3 Lapangan', type: 'meeting' },
+    ];
+    let lx = marginX + 22;
+    legendItems.forEach((item) => {
+      const st = getCalendarTypeMeta(item.type);
+      doc.setFillColor(...st.bg);
+      doc.setDrawColor(...st.border);
+      doc.setLineWidth(0.2);
+      doc.roundedRect(lx, legendY, 4.5, 3.6, 0.5, 0.5, 'FD');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6);
+      doc.setTextColor(...navyColor);
+      doc.text(item.label, lx + 6, legendY + 2.8);
+      lx += 37;
+    });
+
+    // Kritis dot legend
+    doc.setFillColor(...redColor);
+    doc.circle(lx + 1.5, legendY + 1.8, 1.1, 'F');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6);
+    doc.setTextColor(...navyColor);
+    doc.text('Status Kritis / Deadline', lx + 4.5, legendY + 2.8);
+  };
+
+  // Determine which months to render
+  let monthsToRender: { year: number; monthIdx: number }[] = [];
+  if (options.scope === 'month') {
+    monthsToRender = [{ year: activeYear, monthIdx: activeMonthIdx }];
+  } else {
+    const monthSet = new Set<string>();
+    const startParts = project.startDate.split('-').map(Number);
+    const endParts = project.targetEndDate.split('-').map(Number);
+    if (startParts.length === 3 && endParts.length === 3) {
+      const cur = new Date(startParts[0], startParts[1] - 1, 1);
+      const last = new Date(endParts[0], endParts[1] - 1, 1);
+      let guard = 0;
+      while (cur <= last && guard < 36) {
+        monthSet.add(`${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`);
+        cur.setMonth(cur.getMonth() + 1);
+        guard++;
+      }
+    }
+    // Also include any event month outside start/end (e.g. Retention 5% after 180 days)
+    sortedEvents.forEach((ev) => {
+      monthSet.add(ev.date.slice(0, 7));
+    });
+    monthsToRender = Array.from(monthSet)
+      .sort()
+      .map((ym) => {
+        const [y, m] = ym.split('-').map(Number);
+        return { year: y, monthIdx: m - 1 };
+      });
+    if (monthsToRender.length === 0) {
+      monthsToRender = [{ year: activeYear, monthIdx: activeMonthIdx }];
+    }
+  }
+
+  // Render monthly matrix pages
+  monthsToRender.forEach((m, idx) => {
+    renderMonthMatrixPage(m.year, m.monthIdx, idx === 0);
+  });
+
+  // Render chronological agenda table page(s)
+  const agendaEvents =
+    options.scope === 'month'
+      ? sortedEvents.filter((e) =>
+          e.date.startsWith(`${activeYear}-${String(activeMonthIdx + 1).padStart(2, '0')}`)
+        )
+      : sortedEvents;
+
+  doc.addPage('a4', 'l');
+  renderBanner(
+    options.scope === 'month'
+      ? `AGENDA ${ID_MONTHS[activeMonthIdx].toUpperCase()} ${activeYear}`
+      : 'DAFTAR AGENDA LENGKAP'
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...navyColor);
+  doc.text(
+    `DAFTAR AGENDA KRONOLOGIS — ${scopeLabel.toUpperCase()} (${agendaEvents.length} Agenda)`,
+    marginX,
+    31.5
+  );
+
+  if (agendaEvents.length === 0) {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(...borderColor);
+    doc.roundedRect(marginX, 36, contentW, 20, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...grayColor);
+    doc.text(
+      'Tidak ada agenda terjadwal yang sesuai dengan filter pada periode ini.',
+      pageWidth / 2,
+      48,
+      { align: 'center' }
+    );
+  } else {
+    autoTable(doc, {
+      startY: 35,
+      margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+      theme: 'grid',
+      styles: {
+        fontSize: 6.8,
+        cellPadding: 2.1,
+        textColor: [30, 41, 59],
+        lineColor: [226, 232, 240],
+        lineWidth: 0.2,
+      },
+      headStyles: {
+        fillColor: navyColor,
+        textColor: 255,
+        fontStyle: 'bold',
+        halign: 'center',
+        fontSize: 6.8,
+      },
+      alternateRowStyles: {
+        fillColor: [248, 250, 252],
+      },
+      head: [['No', 'Tanggal', 'Kategori', 'Judul Agenda & Keterangan', 'Lokasi', 'PIC / Peran', 'Status']],
+      body: agendaEvents.map((ev, idx) => [
+        String(idx + 1),
+        formatIDDateShort(ev.date),
+        getCalendarTypeMeta(ev.type).label,
+        ev.description ? `${ev.title}\n${ev.description}` : ev.title,
+        ev.location || '-',
+        ev.assignedRole || '-',
+        ev.status,
+      ]),
+      columnStyles: {
+        0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
+        1: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
+        2: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 'auto' },
+        4: { cellWidth: 40 },
+        5: { cellWidth: 34 },
+        6: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 6) {
+          const val = String(data.cell.raw || '');
+          if (val === 'Kritis') {
+            data.cell.styles.textColor = [185, 28, 28];
+            data.cell.styles.fillColor = [254, 242, 242];
+          } else if (val === 'Selesai') {
+            data.cell.styles.textColor = [6, 95, 70];
+            data.cell.styles.fillColor = [236, 253, 245];
+          } else if (val === 'Perlu Perhatian') {
+            data.cell.styles.textColor = [146, 64, 14];
+            data.cell.styles.fillColor = [255, 251, 235];
+          } else {
+            data.cell.styles.textColor = [30, 64, 175];
+          }
+        }
+        if (data.section === 'body' && data.column.index === 2) {
+          const ev = agendaEvents[data.row.index];
+          if (ev) {
+            const st = getCalendarTypeMeta(ev.type);
+            data.cell.styles.textColor = st.fg;
+            data.cell.styles.fillColor = st.bg;
+            data.cell.styles.fontStyle = 'bold';
+          }
+        }
+      },
+      didDrawPage: (data) => {
+        if (data.pageNumber > monthsToRender.length + 1) {
+          renderBanner(
+            options.scope === 'month'
+              ? `AGENDA ${ID_MONTHS[activeMonthIdx].toUpperCase()} ${activeYear}`
+              : 'DAFTAR AGENDA LENGKAP'
+          );
+        }
+      },
+    });
+  }
+
+  // Tripartit QR Barcode Signature Block
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const afterTableY = agendaEvents.length === 0 ? 64 : ((doc as any).lastAutoTable?.finalY || 120) + 10;
+  let sigY = afterTableY;
+  if (sigY + 42 > pageHeight - 12) {
+    doc.addPage('a4', 'l');
+    renderBanner('PENGESAHAN KALENDER PROYEK');
+    sigY = 34;
+  }
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(...borderColor);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(marginX, sigY, contentW, 40, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...navyColor);
+  doc.text('PENGESAHAN JADWAL & KALENDER PROYEK TRIPARTIT:', marginX + 5, sigY + 5.5);
+
+  const sigCols = [
+    {
+      header: 'Dibuat Oleh — Kontraktor Pelaksana',
+      name: project.siteManager || 'EKO YULIANTO',
+      org: project.contractor || 'PT. BUMI KARYA SARANAMAS',
+      role: 'Kontraktor Pelaksana',
+    },
+    {
+      header: 'Diperiksa Oleh — Konsultan Pengawas (MK)',
+      name: project.consultantMK || 'SAEPUL ANWAR',
+      org: 'PT. BENNATIN SURYA CIPTA',
+      role: 'Konsultan Pengawas (MK)',
+    },
+    {
+      header: 'Disetujui Oleh — Pemberi Tugas (Owner)',
+      name: project.director || 'HASANUDIN',
+      org: project.owner || 'PT. FORESYNDO GLOBAL INDONESIA',
+      role: 'Pemberi Tugas (Owner)',
+    },
+  ];
+  const sigColW = contentW / 3;
+  sigCols.forEach((col, idx) => {
+    const cx = marginX + sigColW * idx + sigColW / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...navyColor);
+    doc.text(col.header, cx, sigY + 10, { align: 'center' });
+
+    const payload = buildQRSignaturePayload({
+      role: col.role,
+      name: col.name,
+      docRef: calendarDocRef,
+      signedAt: printedDate,
+    });
+    const afterQr = drawQRSignaturePDF(doc, payload, cx, sigY + 11.8, 12.5, {
+      showLabel: true,
+      label: 'TTD QR Sah',
+      showHash: true,
+    });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(...navyColor);
+    doc.text(col.name, cx, afterQr + 3.0, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.5);
+    doc.setTextColor(...grayColor);
+    doc.text(col.org, cx, afterQr + 5.7, { align: 'center' });
+  });
+
+  // Add consistent footers with total page count across all pages
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(...borderColor);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pageHeight - 9.5, pageWidth - marginX, pageHeight - 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6);
+    doc.setTextColor(...grayColor);
+    doc.text(
+      `Dokumen Kalender Proyek Resmi  |  ${calendarDocRef}  |  Dicetak: ${formatIDDateShort(printedDate)}  |  Tanda tangan sah terverifikasi Barcode QR`,
+      marginX,
+      pageHeight - 5.5
+    );
+    doc.setFont('helvetica', 'bold');
+    doc.text(`Halaman ${p} dari ${totalPages}`, pageWidth - marginX, pageHeight - 5.5, {
+      align: 'right',
+    });
+  }
+
+  const safeProjectName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const fileName =
+    options.scope === 'month'
+      ? `Kalender_Proyek_${safeProjectName}_${activeYear}_${String(activeMonthIdx + 1).padStart(2, '0')}.pdf`
+      : `Kalender_Proyek_Lengkap_${safeProjectName}_${project.startDate}_sd_${project.targetEndDate}.pdf`;
+  doc.save(fileName);
+}
+
+/**
+ * Helper to draw a standard tripartite QR signature footer block on landscape A4 PDFs.
+ */
+function drawTripartitQRBlockLandscape(
+  doc: jsPDF,
+  project: ProjectInfo,
+  docRef: string,
+  title: string,
+  startY: number
+) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const borderColor: [number, number, number] = [203, 213, 225];
+  const printedDate = new Date().toISOString().split('T')[0];
+
+  let sigY = startY;
+  if (sigY + 42 > pageHeight - 12) {
+    doc.addPage('a4', 'l');
+    sigY = 20;
+  }
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(...borderColor);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(marginX, sigY, contentW, 40, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...navyColor);
+  doc.text(title, marginX + 5, sigY + 5.5);
+
+  const cols = [
+    {
+      header: 'Dibuat Oleh — Kontraktor Pelaksana',
+      name: project.siteManager || 'EKO YULIANTO',
+      org: project.contractor || 'PT. BUMI KARYA SARANAMAS',
+      role: 'Kontraktor Pelaksana',
+    },
+    {
+      header: 'Diperiksa Oleh — Konsultan Pengawas (MK)',
+      name: project.consultantMK || 'SAEPUL ANWAR',
+      org: 'PT. BENNATIN SURYA CIPTA',
+      role: 'Konsultan Pengawas (MK)',
+    },
+    {
+      header: 'Disetujui Oleh — Pemberi Tugas (Owner)',
+      name: project.director || 'HASANUDIN',
+      org: project.owner || 'PT. FORESYNDO GLOBAL INDONESIA',
+      role: 'Pemberi Tugas (Owner)',
+    },
+  ];
+  const colW = contentW / 3;
+  cols.forEach((col, idx) => {
+    const cx = marginX + colW * idx + colW / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...navyColor);
+    doc.text(col.header, cx, sigY + 10, { align: 'center' });
+
+    const payload = buildQRSignaturePayload({
+      role: col.role,
+      name: col.name,
+      docRef,
+      signedAt: printedDate,
+    });
+    const afterQr = drawQRSignaturePDF(doc, payload, cx, sigY + 11.8, 12.5, {
+      showLabel: true,
+      label: 'TTD QR Sah',
+      showHash: true,
+    });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(...navyColor);
+    doc.text(col.name, cx, afterQr + 3.0, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.5);
+    doc.setTextColor(...grayColor);
+    doc.text(col.org, cx, afterQr + 5.7, { align: 'center' });
+  });
+}
+
+/**
+ * Helper to apply consistent page footers across all pages.
+ */
+function applyStandardFooters(doc: jsPDF, docRef: string, label: string) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 14;
+  const totalPages = doc.getNumberOfPages();
+  const printedDate = formatIDDateShort(new Date().toISOString().split('T')[0]);
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pageHeight - 9.5, pageWidth - marginX, pageHeight - 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `${label}  |  ${docRef}  |  Dicetak: ${printedDate}  |  Tanda tangan sah terverifikasi Barcode QR`,
+      marginX,
+      pageHeight - 5.5
+    );
+    doc.setFont('helvetica', 'bold');
+    doc.text(`Halaman ${p} dari ${totalPages}`, pageWidth - marginX, pageHeight - 5.5, {
+      align: 'right',
+    });
+  }
+}
+
+/**
+ * Generate printable Landscape A4 Daily Monitoring Logs PDF with QR barcode signatures.
+ */
+export function generateDailyLogsPDF(project: ProjectInfo, dailyLogs: DailyLog[]) {
+  const doc = new jsPDF('l', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const emeraldColor: [number, number, number] = [16, 185, 129];
+  const blueColor: [number, number, number] = [37, 99, 235];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const docRef = `HARIAN/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+
+  const sorted = [...dailyLogs].sort((a, b) => b.date.localeCompare(a.date));
+  const avgWorkers =
+    sorted.length > 0
+      ? Math.round(sorted.reduce((sum, l) => sum + (Number(l.workerCount) || 0), 0) / sorted.length)
+      : 0;
+  const sunnyCount = sorted.filter((l) => l.weather === 'Cerah').length;
+  const rainCount = sorted.filter(
+    (l) => l.weather === 'Hujan Gerimis' || l.weather === 'Hujan Lebat'
+  ).length;
+  const photoCount = sorted.reduce((sum, l) => sum + (l.photos?.length || 0), 0);
+
+  const renderBanner = () => {
+    doc.setFillColor(...navyColor);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+    doc.setFillColor(...orangeColor);
+    doc.rect(0, 23, pageWidth, 1.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.text('LAPORAN MONITORING HARIAN PEKERJAAN KONSTRUKSI', marginX, 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    doc.text(
+      `${project.name}  |  Lokasi: ${project.location}  |  No. Kontrak: ${project.contractNumber}`,
+      marginX,
+      14.5
+    );
+    doc.text(
+      `Owner: ${project.owner}  |  Kontraktor: ${project.contractor}  |  Periode: ${formatIDDateShort(project.startDate)} s/d ${formatIDDateShort(project.targetEndDate)}`,
+      marginX,
+      19
+    );
+  };
+
+  renderBanner();
+
+  const kpis = [
+    { label: 'TOTAL LAPORAN', value: `${sorted.length} Hari`, color: navyColor },
+    { label: 'RATA-RATA PEKERJA', value: `${avgWorkers} Org/Hari`, color: orangeColor },
+    { label: 'CUACA CERAH', value: `${sunnyCount} Hari`, color: emeraldColor },
+    { label: 'CUACA HUJAN', value: `${rainCount} Hari`, color: blueColor },
+    { label: 'TOTAL FOTO DOK.', value: `${photoCount} Foto`, color: [107, 33, 168] as [number, number, number] },
+  ];
+  const gap = 2.5;
+  const kw = (contentW - gap * (kpis.length - 1)) / kpis.length;
+  kpis.forEach((kpi, idx) => {
+    const x = marginX + idx * (kw + gap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, 28, kw, 12, 1.2, 1.2, 'FD');
+    doc.setFillColor(...kpi.color);
+    doc.rect(x, 28, 1.6, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.5);
+    doc.setTextColor(...grayColor);
+    doc.text(kpi.label, x + 4, 32.3);
+    doc.setFontSize(9.5);
+    doc.setTextColor(...kpi.color);
+    doc.text(kpi.value, x + 4, 37.5);
+  });
+
+  if (sorted.length === 0) {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(marginX, 45, contentW, 20, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...grayColor);
+    doc.text('Belum ada catatan laporan harian yang tercatat pada proyek ini.', pageWidth / 2, 57, {
+      align: 'center',
+    });
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN LAPORAN HARIAN TRIPARTIT:', 74);
+  } else {
+    autoTable(doc, {
+      startY: 44,
+      margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+      theme: 'grid',
+      styles: { fontSize: 6.8, cellPadding: 2.1, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+      headStyles: { fillColor: navyColor, textColor: 255, fontStyle: 'bold', halign: 'center' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      head: [['No', 'Tanggal', 'Cuaca', 'Pekerja', 'Mandor', 'Ringkasan Aktivitas', 'Volume Selesai', 'Catatan', 'Pelapor']],
+      body: sorted.map((l, idx) => [
+        String(idx + 1),
+        formatIDDateShort(l.date),
+        l.weather,
+        `${l.workerCount} org`,
+        l.mandorName || '-',
+        l.activitySummary || '-',
+        l.volumeDone || '-',
+        l.notes || '-',
+        l.createdBy || '-',
+      ]),
+      columnStyles: {
+        0: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
+        1: { cellWidth: 23, halign: 'center' },
+        2: { cellWidth: 21, halign: 'center' },
+        3: { cellWidth: 16, halign: 'center' },
+        4: { cellWidth: 28 },
+        5: { cellWidth: 'auto' },
+        6: { cellWidth: 32 },
+        7: { cellWidth: 34 },
+        8: { cellWidth: 25 },
+      },
+      didDrawPage: (data) => {
+        if (data.pageNumber > 1) renderBanner();
+      },
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const finalY = ((doc as any).lastAutoTable?.finalY || 120) + 10;
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN LAPORAN HARIAN TRIPARTIT:', finalY);
+  }
+
+  applyStandardFooters(doc, docRef, 'Laporan Monitoring Harian Resmi');
+  const safeName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Monitoring_Harian_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+/**
+ * Generate printable Landscape A4 Material Inventory PDF with QR barcode signatures.
+ */
+export function generateMaterialsPDF(project: ProjectInfo, materials: MaterialItem[]) {
+  const doc = new jsPDF('l', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const emeraldColor: [number, number, number] = [16, 185, 129];
+  const redColor: [number, number, number] = [220, 38, 38];
+  const amberColor: [number, number, number] = [217, 119, 6];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const docRef = `MATERIAL/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+
+  const approvedCount = materials.filter((m) => m.approvalStatus === 'Disetujui').length;
+  const pendingCount = materials.filter((m) => !m.approvalStatus || m.approvalStatus === 'Menunggu Approval').length;
+  const lowStockCount = materials.filter(
+    (m) => m.stockRemaining <= Math.max(1, m.volumeTotal * 0.15)
+  ).length;
+  const totalValue = materials.reduce((sum, m) => sum + (Number(m.volumeTotal) || 0) * (Number(m.pricePerUnit) || 0), 0);
+
+  const renderBanner = () => {
+    doc.setFillColor(...navyColor);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+    doc.setFillColor(...orangeColor);
+    doc.rect(0, 23, pageWidth, 1.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.text('LAPORAN INVENTARIS, STOK & APPROVAL MATERIAL KONSTRUKSI', marginX, 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    doc.text(
+      `${project.name}  |  Lokasi: ${project.location}  |  No. Kontrak: ${project.contractNumber}`,
+      marginX,
+      14.5
+    );
+    doc.text(
+      `Owner: ${project.owner}  |  Kontraktor: ${project.contractor}  |  Periode: ${formatIDDateShort(project.startDate)} s/d ${formatIDDateShort(project.targetEndDate)}`,
+      marginX,
+      19
+    );
+  };
+
+  renderBanner();
+
+  const kpis = [
+    { label: 'TOTAL ITEM MATERIAL', value: `${materials.length} Jenis`, color: navyColor },
+    { label: 'DISETUJUI MK', value: `${approvedCount} Item`, color: emeraldColor },
+    { label: 'MENUNGGU APPROVAL', value: `${pendingCount} Item`, color: amberColor },
+    { label: 'STOK KRITIS / <=15%', value: `${lowStockCount} Item`, color: lowStockCount > 0 ? redColor : emeraldColor },
+    { label: 'EST. NILAI MATERIAL', value: formatIDR(totalValue), color: orangeColor },
+  ];
+  const gap = 2.5;
+  const kw = (contentW - gap * (kpis.length - 1)) / kpis.length;
+  kpis.forEach((kpi, idx) => {
+    const x = marginX + idx * (kw + gap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, 28, kw, 12, 1.2, 1.2, 'FD');
+    doc.setFillColor(...kpi.color);
+    doc.rect(x, 28, 1.6, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.4);
+    doc.setTextColor(...grayColor);
+    doc.text(kpi.label, x + 4, 32.3);
+    doc.setFontSize(idx === 4 ? 7.8 : 9.5);
+    doc.setTextColor(...kpi.color);
+    doc.text(kpi.value, x + 4, 37.5);
+  });
+
+  if (materials.length === 0) {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(marginX, 45, contentW, 20, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...grayColor);
+    doc.text('Belum ada data material terdaftar.', pageWidth / 2, 57, { align: 'center' });
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN DATA MATERIAL TRIPARTIT:', 74);
+  } else {
+    autoTable(doc, {
+      startY: 44,
+      margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+      theme: 'grid',
+      styles: { fontSize: 6.4, cellPadding: 1.9, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+      headStyles: { fillColor: navyColor, textColor: 255, fontStyle: 'bold', halign: 'center' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      head: [['No', 'Kode / ID', 'Nama Material', 'Kategori', 'Vol. Total', 'Terpakai', 'Sisa Stok', 'Harga Satuan', 'Nilai Total', 'Supplier', 'Status MK']],
+      body: materials.map((m, idx) => [
+        String(idx + 1),
+        m.id,
+        m.name,
+        m.category || '-',
+        `${m.volumeTotal} ${m.unit}`,
+        `${m.volumeUsed} ${m.unit}`,
+        `${m.stockRemaining} ${m.unit}`,
+        formatIDR(m.pricePerUnit || 0),
+        formatIDR((m.volumeTotal || 0) * (m.pricePerUnit || 0)),
+        m.supplier || '-',
+        m.approvalStatus || 'Menunggu Approval',
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8, halign: 'center', fontStyle: 'bold' },
+        1: { cellWidth: 20, halign: 'center' },
+        2: { cellWidth: 'auto', fontStyle: 'bold' },
+        3: { cellWidth: 24 },
+        4: { cellWidth: 20, halign: 'right' },
+        5: { cellWidth: 20, halign: 'right' },
+        6: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
+        7: { cellWidth: 25, halign: 'right' },
+        8: { cellWidth: 27, halign: 'right', fontStyle: 'bold' },
+        9: { cellWidth: 31 },
+        10: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 10) {
+          const val = String(data.cell.raw || '');
+          if (val === 'Disetujui') {
+            data.cell.styles.textColor = [6, 95, 70];
+            data.cell.styles.fillColor = [236, 253, 245];
+          } else if (val === 'Ditolak') {
+            data.cell.styles.textColor = [185, 28, 28];
+            data.cell.styles.fillColor = [254, 242, 242];
+          } else {
+            data.cell.styles.textColor = [146, 64, 14];
+            data.cell.styles.fillColor = [255, 251, 235];
+          }
+        }
+      },
+      didDrawPage: (data) => {
+        if (data.pageNumber > 1) renderBanner();
+      },
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const finalY = ((doc as any).lastAutoTable?.finalY || 120) + 10;
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN DATA & STOK MATERIAL TRIPARTIT:', finalY);
+  }
+
+  applyStandardFooters(doc, docRef, 'Laporan Inventaris & Stok Material Resmi');
+  const safeName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Monitoring_Material_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+/**
+ * Generate official single Purchase Order (PO) Slip PDF with dual QR barcode signatures.
+ */
+export function generatePurchaseOrderPDF(project: ProjectInfo, po: SupplierPurchaseOrder) {
+  const doc = new jsPDF('p', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 16;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const grayColor: [number, number, number] = [100, 116, 139];
+
+  // Header Letterhead
+  doc.setFillColor(...navyColor);
+  doc.rect(0, 0, pageWidth, 30, 'F');
+  doc.setFillColor(...orangeColor);
+  doc.rect(0, 30, pageWidth, 2, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.text(project.contractor || 'PT. BUMI KARYA SARANAMAS', marginX, 11);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(203, 213, 225);
+  doc.text('Kontraktor Pelaksana — Jl. Setu KM 2 Dusun Pasirangin RT. 001 RW 003, Cileungsi, Bogor', marginX, 16.5);
+  doc.text(`Proyek: ${project.name}  |  Owner: ${project.owner}`, marginX, 21.5);
+  doc.text(`No. Kontrak: ${project.contractNumber}`, marginX, 26);
+
+  // Title Badge
+  doc.setTextColor(...navyColor);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text('PURCHASE ORDER (PO)', marginX, 44);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...grayColor);
+  doc.text(`Nomor PO: ${po.poNumber}`, marginX, 50);
+
+  doc.setFillColor(241, 245, 249);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(pageWidth - marginX - 58, 37, 58, 16, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(...grayColor);
+  doc.text('STATUS PEMBAYARAN', pageWidth - marginX - 29, 42.5, { align: 'center' });
+  doc.setFontSize(9.5);
+  doc.setTextColor(...navyColor);
+  doc.text(po.paymentStatus.toUpperCase(), pageWidth - marginX - 29, 48.5, { align: 'center' });
+
+  // PO Meta Grid
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(marginX, 58, contentW, 29, 2, 2, 'FD');
+
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...grayColor);
+  doc.text('KEPADA VENDOR / SUPPLIER:', marginX + 5, 64);
+  doc.setFontSize(10);
+  doc.setTextColor(...navyColor);
+  doc.text(po.supplierName, marginX + 5, 70);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...grayColor);
+  doc.text(`Alamat Pengiriman: ${project.location}`, marginX + 5, 76);
+  doc.text(`Ref. Surat Jalan: ${po.deliveryOrderRef || '-'}`, marginX + 5, 81.5);
+
+  const rightMetaX = pageWidth / 2 + 10;
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...grayColor);
+  doc.text('Tanggal PO:', rightMetaX, 64);
+  doc.text('Target Kirim:', rightMetaX, 70);
+  doc.text('Status Kirim:', rightMetaX, 76);
+  doc.text('Dipesan Oleh:', rightMetaX, 81.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...navyColor);
+  doc.text(formatIDDateShort(po.date), rightMetaX + 26, 64);
+  doc.text(po.deliveryDate ? formatIDDateShort(po.deliveryDate) : '-', rightMetaX + 26, 70);
+  doc.text(po.deliveryStatus, rightMetaX + 26, 76);
+  doc.text(po.signedBy || project.siteManager || 'EKO YULIANTO', rightMetaX + 26, 81.5);
+
+  // Item Table
+  autoTable(doc, {
+    startY: 94,
+    margin: { left: marginX, right: marginX },
+    theme: 'grid',
+    styles: { fontSize: 8.5, cellPadding: 3.5, textColor: [30, 41, 59] },
+    headStyles: { fillColor: navyColor, textColor: 255, fontStyle: 'bold', halign: 'center' },
+    head: [['No', 'Deskripsi Material / Barang', 'Qty', 'Satuan', 'Harga Satuan', 'Jumlah Total']],
+    body: [
+      [
+        '1',
+        po.notes ? `${po.materialItem}\nCatatan: ${po.notes}` : po.materialItem,
+        String(po.quantity),
+        po.unit,
+        formatIDR(po.unitPrice),
+        formatIDR(po.totalAmount),
+      ],
+    ],
+    foot: [
+      [
+        { content: 'TOTAL PENGADAAN MATERIAL NETTO', colSpan: 5, styles: { halign: 'right', fontStyle: 'bold' } },
+        { content: formatIDR(po.totalAmount), styles: { halign: 'right', fontStyle: 'bold', textColor: [15, 23, 42] } },
+      ],
+    ],
+    footStyles: { fillColor: [241, 245, 249], fontSize: 9.5 },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 'auto', fontStyle: 'bold' },
+      2: { cellWidth: 18, halign: 'center' },
+      3: { cellWidth: 18, halign: 'center' },
+      4: { cellWidth: 34, halign: 'right' },
+      5: { cellWidth: 36, halign: 'right', fontStyle: 'bold' },
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const afterTableY = ((doc as any).lastAutoTable?.finalY || 135) + 10;
+  doc.setFillColor(255, 247, 237);
+  doc.setDrawColor(253, 186, 116);
+  doc.roundedRect(marginX, afterTableY, contentW, 20, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(154, 52, 18);
+  doc.text('KETENTUAN PENGIRIMAN & PENAGIHAN:', marginX + 4, afterTableY + 5.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(124, 45, 18);
+  doc.text('1. Material wajib memenuhi spesifikasi teknis RKS & standar SNI serta disertai Surat Jalan resmi.', marginX + 4, afterTableY + 10.5);
+  doc.text('2. Penagihan wajib melampirkan copy PO ini, Surat Jalan bertanda terima gudang, dan faktur resmi.', marginX + 4, afterTableY + 15.5);
+
+  // Dual QR Barcode Signatures
+  const sigY = afterTableY + 30;
+  const leftX = marginX + contentW * 0.25;
+  const rightX = marginX + contentW * 0.75;
+  const signerName = po.signedBy || project.siteManager || 'EKO YULIANTO';
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...navyColor);
+  doc.text('Diterima & Disetujui Vendor,', leftX, sigY, { align: 'center' });
+  const vendorQR = buildQRSignaturePayload({
+    role: 'Vendor Supplier',
+    name: po.supplierName,
+    docRef: po.poNumber,
+    signedAt: po.date,
+  });
+  const afterVendor = drawQRSignaturePDF(doc, vendorQR, leftX, sigY + 4, 17, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...navyColor);
+  doc.text(po.supplierName, leftX, afterVendor + 4, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(...grayColor);
+  doc.text('Bagian Penjualan & Logistik', leftX, afterVendor + 7.5, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...navyColor);
+  doc.text('Dipesan Oleh (Kontraktor),', rightX, sigY, { align: 'center' });
+  const contractorQR = buildQRSignaturePayload({
+    role: 'Site Manager Kontraktor',
+    name: signerName,
+    docRef: po.poNumber,
+    signedAt: po.date,
+  });
+  const afterContractor = drawQRSignaturePDF(doc, contractorQR, rightX, sigY + 4, 17, {
+    showLabel: true,
+    showHash: true,
+  });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...navyColor);
+  doc.text(signerName, rightX, afterContractor + 4, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(...grayColor);
+  doc.text(`Site Manager ${project.contractor || 'PT. BUMI KARYA SARANAMAS'}`, rightX, afterContractor + 7.5, {
+    align: 'center',
+  });
+
+  applyStandardFooters(doc, po.poNumber, 'Slip Purchase Order (PO) Resmi');
+  const safePO = po.poNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`PO_${safePO}.pdf`);
+}
+
+/**
+ * Generate printable Landscape A4 Recapitulation of all Purchase Orders (PO) with QR barcode signatures.
+ */
+export function generatePORecapPDF(project: ProjectInfo, purchaseOrders: SupplierPurchaseOrder[]) {
+  const doc = new jsPDF('l', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const emeraldColor: [number, number, number] = [16, 185, 129];
+  const amberColor: [number, number, number] = [217, 119, 6];
+  const redColor: [number, number, number] = [220, 38, 38];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const docRef = `REKAP-PO/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+
+  const sorted = [...purchaseOrders].sort((a, b) => b.date.localeCompare(a.date));
+  const totalAmount = sorted.reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
+  const paidCount = sorted.filter((p) => p.paymentStatus === 'Lunas').length;
+  const dpCount = sorted.filter((p) => p.paymentStatus === 'DP Dibayar').length;
+  const unpaidCount = sorted.filter((p) => p.paymentStatus === 'Belum Lunas').length;
+
+  const renderBanner = () => {
+    doc.setFillColor(...navyColor);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+    doc.setFillColor(...orangeColor);
+    doc.rect(0, 23, pageWidth, 1.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.text('REKAPITULASI PURCHASE ORDER (PO) & PENGADAAN SUPPLIER', marginX, 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    doc.text(
+      `${project.name}  |  Lokasi: ${project.location}  |  No. Kontrak: ${project.contractNumber}`,
+      marginX,
+      14.5
+    );
+    doc.text(
+      `Owner: ${project.owner}  |  Kontraktor: ${project.contractor}`,
+      marginX,
+      19
+    );
+  };
+
+  renderBanner();
+
+  const kpis = [
+    { label: 'TOTAL PO TERBIT', value: `${sorted.length} PO`, color: navyColor },
+    { label: 'TOTAL NILAI PO', value: formatIDR(totalAmount), color: orangeColor },
+    { label: 'LUNAS', value: `${paidCount} PO`, color: emeraldColor },
+    { label: 'DP DIBAYAR', value: `${dpCount} PO`, color: amberColor },
+    { label: 'BELUM LUNAS', value: `${unpaidCount} PO`, color: unpaidCount > 0 ? redColor : emeraldColor },
+  ];
+  const gap = 2.5;
+  const kw = (contentW - gap * (kpis.length - 1)) / kpis.length;
+  kpis.forEach((kpi, idx) => {
+    const x = marginX + idx * (kw + gap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, 28, kw, 12, 1.2, 1.2, 'FD');
+    doc.setFillColor(...kpi.color);
+    doc.rect(x, 28, 1.6, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.4);
+    doc.setTextColor(...grayColor);
+    doc.text(kpi.label, x + 4, 32.3);
+    doc.setFontSize(idx === 1 ? 7.8 : 9.5);
+    doc.setTextColor(...kpi.color);
+    doc.text(kpi.value, x + 4, 37.5);
+  });
+
+  if (sorted.length === 0) {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(marginX, 45, contentW, 20, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...grayColor);
+    doc.text('Belum ada Purchase Order (PO) yang diterbitkan.', pageWidth / 2, 57, { align: 'center' });
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN REKAPITULASI PURCHASE ORDER:', 74);
+  } else {
+    autoTable(doc, {
+      startY: 44,
+      margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+      theme: 'grid',
+      styles: { fontSize: 6.5, cellPadding: 2, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+      headStyles: { fillColor: navyColor, textColor: 255, fontStyle: 'bold', halign: 'center' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      head: [['No', 'Nomor PO', 'Tanggal', 'Supplier / Vendor', 'Material / Barang', 'Qty', 'Harga Satuan', 'Total Nilai', 'Pembayaran', 'Pengiriman']],
+      body: sorted.map((p, idx) => [
+        String(idx + 1),
+        p.poNumber,
+        formatIDDateShort(p.date),
+        p.supplierName,
+        p.materialItem,
+        `${p.quantity} ${p.unit}`,
+        formatIDR(p.unitPrice),
+        formatIDR(p.totalAmount),
+        p.paymentStatus,
+        p.deliveryStatus,
+      ]),
+      foot: [
+        [
+          { content: 'GRAND TOTAL NILAI PURCHASE ORDER', colSpan: 7, styles: { halign: 'right', fontStyle: 'bold' } },
+          { content: formatIDR(totalAmount), styles: { halign: 'right', fontStyle: 'bold' } },
+          { content: '', colSpan: 2 },
+        ],
+      ],
+      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
+      columnStyles: {
+        0: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
+        1: { cellWidth: 32, halign: 'center', fontStyle: 'bold' },
+        2: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 38 },
+        4: { cellWidth: 'auto' },
+        5: { cellWidth: 20, halign: 'right' },
+        6: { cellWidth: 26, halign: 'right' },
+        7: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+        8: { cellWidth: 23, halign: 'center', fontStyle: 'bold' },
+        9: { cellWidth: 26, halign: 'center' },
+      },
+      didDrawPage: (data) => {
+        if (data.pageNumber > 1) renderBanner();
+      },
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const finalY = ((doc as any).lastAutoTable?.finalY || 120) + 10;
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN REKAPITULASI PURCHASE ORDER:', finalY);
+  }
+
+  applyStandardFooters(doc, docRef, 'Rekapitulasi Purchase Order (PO) Resmi');
+  const safeName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Rekap_PO_Supplier_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+/**
+ * Generate printable Landscape A4 Workforce, Allocation & Heatmap Summary PDF with QR barcode signatures.
+ */
+export function generateWorkforcePDF(
+  project: ProjectInfo,
+  workers: WorkerItem[],
+  allocations: WorkerAllocation[]
+) {
+  const doc = new jsPDF('l', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const emeraldColor: [number, number, number] = [16, 185, 129];
+  const blueColor: [number, number, number] = [37, 99, 235];
+  const amberColor: [number, number, number] = [217, 119, 6];
+  const redColor: [number, number, number] = [220, 38, 38];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const docRef = `SDM/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+
+  const activeWorkers = workers.filter((w) => w.status === 'Aktif').length;
+  const totalWages = workers.reduce((sum, w) => sum + (Number(w.dailyWage) || 0) * (Number(w.daysWorked) || 0), 0);
+  const totalAllocHours = allocations.reduce((sum, a) => sum + (Number(a.allocatedHours) || 0), 0);
+  const belowTarget = allocations.filter((a) => a.status === 'Di Bawah Target').length;
+
+  const renderBanner = () => {
+    doc.setFillColor(...navyColor);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+    doc.setFillColor(...orangeColor);
+    doc.rect(0, 23, pageWidth, 1.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.text('LAPORAN TENAGA KERJA, ALOKASI & HEATMAP KEPADATAN PROYEK', marginX, 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    doc.text(
+      `${project.name}  |  Lokasi: ${project.location}  |  No. Kontrak: ${project.contractNumber}`,
+      marginX,
+      14.5
+    );
+    doc.text(
+      `Owner: ${project.owner}  |  Kontraktor: ${project.contractor}  |  Periode: ${formatIDDateShort(project.startDate)} s/d ${formatIDDateShort(project.targetEndDate)}`,
+      marginX,
+      19
+    );
+  };
+
+  renderBanner();
+
+  const kpis = [
+    { label: 'TOTAL PERSONEL', value: `${workers.length} Orang`, color: navyColor },
+    { label: 'PEKERJA AKTIF', value: `${activeWorkers} Orang`, color: emeraldColor },
+    { label: 'TOTAL ALOKASI TUGAS', value: `${allocations.length} Baris`, color: blueColor },
+    { label: 'TOTAL JAM KERJA', value: `${totalAllocHours} Jam`, color: amberColor },
+    { label: 'DI BAWAH TARGET', value: `${belowTarget} Alokasi`, color: belowTarget > 0 ? redColor : emeraldColor },
+    { label: 'EST. TOTAL UPAH', value: formatIDR(totalWages), color: orangeColor },
+  ];
+  const gap = 2.5;
+  const kw = (contentW - gap * (kpis.length - 1)) / kpis.length;
+  kpis.forEach((kpi, idx) => {
+    const x = marginX + idx * (kw + gap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, 28, kw, 12, 1.2, 1.2, 'FD');
+    doc.setFillColor(...kpi.color);
+    doc.rect(x, 28, 1.6, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.1);
+    doc.setTextColor(...grayColor);
+    doc.text(kpi.label, x + 3.8, 32.3);
+    doc.setFontSize(idx === 5 ? 7.2 : 9.0);
+    doc.setTextColor(...kpi.color);
+    doc.text(kpi.value, x + 3.8, 37.5);
+  });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...navyColor);
+  doc.text('A. DAFTAR ROSTER TENAGA KERJA & ESTIMASI UPAH', marginX, 46);
+
+  autoTable(doc, {
+    startY: 48.5,
+    margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+    theme: 'grid',
+    styles: { fontSize: 6.4, cellPadding: 1.8, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+    headStyles: { fillColor: navyColor, textColor: 255, fontStyle: 'bold', halign: 'center' },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    head: [['No', 'ID Pekerja', 'Nama Lengkap', 'Peran / Keahlian', 'No. Telepon', 'Upah / Hari', 'Hari Kerja', 'Total Upah', 'Status']],
+    body:
+      workers.length > 0
+        ? workers.map((w, idx) => [
+            String(idx + 1),
+            w.id,
+            w.name,
+            w.role,
+            w.phone || '-',
+            formatIDR(w.dailyWage || 0),
+            `${w.daysWorked || 0} hari`,
+            formatIDR((w.dailyWage || 0) * (w.daysWorked || 0)),
+            w.status,
+          ])
+        : [['-', '-', 'Belum ada data roster tenaga kerja', '-', '-', '-', '-', '-', '-']],
+    columnStyles: {
+      0: { cellWidth: 8, halign: 'center' },
+      1: { cellWidth: 22, halign: 'center' },
+      2: { cellWidth: 'auto', fontStyle: 'bold' },
+      3: { cellWidth: 36 },
+      4: { cellWidth: 30, halign: 'center' },
+      5: { cellWidth: 26, halign: 'right' },
+      6: { cellWidth: 20, halign: 'center' },
+      7: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+      8: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
+    },
+    didDrawPage: (data) => {
+      if (data.pageNumber > 1) renderBanner();
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let curY = ((doc as any).lastAutoTable?.finalY || 80) + 8;
+  if (curY > 155) {
+    doc.addPage();
+    renderBanner();
+    curY = 31;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...navyColor);
+  doc.text('B. REKAPITULASI ALOKASI, PRODUKTIVITAS & KEPADATAN HARIAN', marginX, curY);
+
+  const sortedAllocs = [...allocations].sort((a, b) => a.assignedDate.localeCompare(b.assignedDate));
+  autoTable(doc, {
+    startY: curY + 2.5,
+    margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+    theme: 'grid',
+    styles: { fontSize: 6.1, cellPadding: 1.6, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+    headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: 'bold', halign: 'center' },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    head: [['No', 'Tanggal', 'Pekerja', 'Peran', 'Item Pekerjaan', 'Jam', 'Target', 'Realisasi', 'Rasio', 'Status']],
+    body:
+      sortedAllocs.length > 0
+        ? sortedAllocs.map((a, idx) => {
+            const pct = a.targetOutput > 0 ? Math.round((a.actualOutput / a.targetOutput) * 100) : 100;
+            return [
+              String(idx + 1),
+              formatIDDateShort(a.assignedDate),
+              a.workerName,
+              a.workerRole,
+              a.workItemName,
+              `${a.allocatedHours} j`,
+              `${a.targetOutput} ${a.unit}`,
+              `${a.actualOutput} ${a.unit}`,
+              `${pct}%`,
+              a.status,
+            ];
+          })
+        : [['-', '-', 'Belum ada data alokasi tenaga kerja', '-', '-', '-', '-', '-', '-', '-']],
+    columnStyles: {
+      0: { cellWidth: 8, halign: 'center' },
+      1: { cellWidth: 22, halign: 'center' },
+      2: { cellWidth: 34, fontStyle: 'bold' },
+      3: { cellWidth: 28 },
+      4: { cellWidth: 'auto' },
+      5: { cellWidth: 14, halign: 'center' },
+      6: { cellWidth: 22, halign: 'right' },
+      7: { cellWidth: 22, halign: 'right' },
+      8: { cellWidth: 15, halign: 'center', fontStyle: 'bold' },
+      9: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 9) {
+        const val = String(data.cell.raw || '');
+        if (val === 'Di Bawah Target') {
+          data.cell.styles.textColor = [185, 28, 28];
+          data.cell.styles.fillColor = [254, 242, 242];
+        } else if (val === 'Selesai') {
+          data.cell.styles.textColor = [6, 95, 70];
+          data.cell.styles.fillColor = [236, 253, 245];
+        }
+      }
+    },
+    didDrawPage: (data) => {
+      if (data.pageNumber > 1) renderBanner();
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const finalY = ((doc as any).lastAutoTable?.finalY || 120) + 10;
+  drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN LAPORAN TENAGA KERJA & HEATMAP TRIPARTIT:', finalY);
+
+  applyStandardFooters(doc, docRef, 'Laporan Tenaga Kerja, Alokasi & Heatmap Resmi');
+  const safeName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Laporan_Tenaga_Kerja_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+/**
+ * Generate printable Landscape A4 Heavy Equipment & Site Facilities PDF with QR barcode signatures.
+ */
+export function generateEquipmentPDF(project: ProjectInfo, equipments: EquipmentItem[]) {
+  const doc = new jsPDF('l', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const emeraldColor: [number, number, number] = [16, 185, 129];
+  const amberColor: [number, number, number] = [217, 119, 6];
+  const redColor: [number, number, number] = [220, 38, 38];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const docRef = `ALAT/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+
+  const totalUnits = equipments.reduce((sum, e) => sum + (Number(e.quantity) || 0), 0);
+  const goodCount = equipments.filter((e) => e.condition === 'Baik').length;
+  const maintCount = equipments.filter((e) => e.condition === 'Perlu Maintenance').length;
+  const brokenCount = equipments.filter((e) => e.condition === 'Rusak').length;
+  const totalHM = equipments.reduce((sum, e) => sum + (Number(e.workHoursHM) || 0), 0);
+
+  const renderBanner = () => {
+    doc.setFillColor(...navyColor);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+    doc.setFillColor(...orangeColor);
+    doc.rect(0, 23, pageWidth, 1.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.text('LAPORAN MONITORING ALAT BERAT & PERALATAN PROYEK', marginX, 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    doc.text(
+      `${project.name}  |  Lokasi: ${project.location}  |  No. Kontrak: ${project.contractNumber}`,
+      marginX,
+      14.5
+    );
+    doc.text(
+      `Owner: ${project.owner}  |  Kontraktor: ${project.contractor}  |  Periode: ${formatIDDateShort(project.startDate)} s/d ${formatIDDateShort(project.targetEndDate)}`,
+      marginX,
+      19
+    );
+  };
+
+  renderBanner();
+
+  const kpis = [
+    { label: 'TOTAL JENIS ALAT', value: `${equipments.length} Jenis`, color: navyColor },
+    { label: 'TOTAL UNIT', value: `${totalUnits} Unit`, color: orangeColor },
+    { label: 'KONDISI BAIK', value: `${goodCount} Jenis`, color: emeraldColor },
+    { label: 'PERLU MAINTENANCE', value: `${maintCount} Jenis`, color: amberColor },
+    { label: 'RUSAK / NON-AKTIF', value: `${brokenCount} Jenis`, color: brokenCount > 0 ? redColor : emeraldColor },
+    { label: 'AKUMULASI JAM HM', value: `${totalHM} HM`, color: navyColor },
+  ];
+  const gap = 2.5;
+  const kw = (contentW - gap * (kpis.length - 1)) / kpis.length;
+  kpis.forEach((kpi, idx) => {
+    const x = marginX + idx * (kw + gap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, 28, kw, 12, 1.2, 1.2, 'FD');
+    doc.setFillColor(...kpi.color);
+    doc.rect(x, 28, 1.6, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.2);
+    doc.setTextColor(...grayColor);
+    doc.text(kpi.label, x + 3.8, 32.3);
+    doc.setFontSize(9.2);
+    doc.setTextColor(...kpi.color);
+    doc.text(kpi.value, x + 3.8, 37.5);
+  });
+
+  if (equipments.length === 0) {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(marginX, 45, contentW, 20, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...grayColor);
+    doc.text('Belum ada data alat berat atau fasilitas site terdaftar.', pageWidth / 2, 57, { align: 'center' });
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN LAPORAN ALAT BERAT & PERALATAN TRIPARTIT:', 74);
+  } else {
+    autoTable(doc, {
+      startY: 45,
+      margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+      theme: 'grid',
+      styles: { fontSize: 6.8, cellPadding: 2.2, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+      headStyles: { fillColor: navyColor, textColor: 255, fontStyle: 'bold', halign: 'center' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      head: [['No', 'ID Alat', 'Nama Alat Berat / Fasilitas', 'Qty', 'Kondisi', 'Operator', 'Hour Meter (HM)', 'Maintenance Terakhir', 'Catatan Operasional']],
+      body: equipments.map((eq, idx) => [
+        String(idx + 1),
+        eq.id,
+        eq.name,
+        `${eq.quantity} Unit`,
+        eq.condition,
+        eq.operator || '-',
+        `${eq.workHoursHM} HM`,
+        eq.lastMaintenance ? formatIDDateShort(eq.lastMaintenance) : '-',
+        eq.notes || '-',
+      ]),
+      columnStyles: {
+        0: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
+        1: { cellWidth: 20, halign: 'center' },
+        2: { cellWidth: 52, fontStyle: 'bold' },
+        3: { cellWidth: 18, halign: 'center' },
+        4: { cellWidth: 28, halign: 'center', fontStyle: 'bold' },
+        5: { cellWidth: 32 },
+        6: { cellWidth: 24, halign: 'right' },
+        7: { cellWidth: 28, halign: 'center' },
+        8: { cellWidth: 'auto' },
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 4) {
+          const val = String(data.cell.raw || '');
+          if (val === 'Baik') {
+            data.cell.styles.textColor = [6, 95, 70];
+            data.cell.styles.fillColor = [236, 253, 245];
+          } else if (val === 'Perlu Maintenance') {
+            data.cell.styles.textColor = [146, 64, 14];
+            data.cell.styles.fillColor = [255, 251, 235];
+          } else {
+            data.cell.styles.textColor = [185, 28, 28];
+            data.cell.styles.fillColor = [254, 242, 242];
+          }
+        }
+      },
+      didDrawPage: (data) => {
+        if (data.pageNumber > 1) renderBanner();
+      },
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const finalY = ((doc as any).lastAutoTable?.finalY || 120) + 10;
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN LAPORAN ALAT BERAT & PERALATAN TRIPARTIT:', finalY);
+  }
+
+  applyStandardFooters(doc, docRef, 'Laporan Monitoring Alat Berat & Peralatan Resmi');
+  const safeName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Monitoring_Alat_Berat_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+/**
+ * Generate printable Landscape A4 Contractor Cashflow & Finance Report PDF with QR barcode signatures.
+ */
+export function generateContractorFinancePDF(
+  project: ProjectInfo,
+  transactions: ContractorTransaction[]
+) {
+  const doc = new jsPDF('l', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const contentW = pageWidth - marginX * 2;
+  const navyColor: [number, number, number] = [15, 23, 42];
+  const orangeColor: [number, number, number] = [249, 115, 22];
+  const emeraldColor: [number, number, number] = [16, 185, 129];
+  const redColor: [number, number, number] = [220, 38, 38];
+  const blueColor: [number, number, number] = [37, 99, 235];
+  const grayColor: [number, number, number] = [100, 116, 139];
+  const docRef = `KAS-BKS/${project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}`;
+
+  const totalIn = transactions.filter((t) => t.type === 'Pemasukan').reduce((s, t) => s + t.amount, 0);
+  const totalOut = transactions.filter((t) => t.type === 'Pengeluaran').reduce((s, t) => s + t.amount, 0);
+  const balance = totalIn - totalOut;
+  const verifiedCount = transactions.filter((t) => t.status === 'Terverifikasi').length;
+
+  const renderBanner = () => {
+    doc.setFillColor(...navyColor);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+    doc.setFillColor(...orangeColor);
+    doc.rect(0, 23, pageWidth, 1.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.text('LAPORAN ARUS KAS & KEUANGAN INTERNAL KONTRAKTOR', marginX, 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    doc.text(
+      `${project.name}  |  Pelaksana: ${project.contractor}  |  No. Kontrak: ${project.contractNumber}`,
+      marginX,
+      14.5
+    );
+    doc.text(
+      `Owner: ${project.owner}  |  Nilai Kontrak: ${formatIDR(project.contractValue)}  |  Periode: ${formatIDDateShort(project.startDate)} s/d ${formatIDDateShort(project.targetEndDate)}`,
+      marginX,
+      19
+    );
+  };
+
+  renderBanner();
+
+  const kpis = [
+    { label: 'TOTAL TRANSAKSI', value: `${transactions.length} Entri`, color: navyColor },
+    { label: 'TERVERIFIKASI', value: `${verifiedCount} Entri`, color: blueColor },
+    { label: 'TOTAL KAS MASUK', value: formatIDR(totalIn), color: emeraldColor },
+    { label: 'TOTAL KAS KELUAR', value: formatIDR(totalOut), color: redColor },
+    { label: 'SALDO KAS BERSIH', value: formatIDR(balance), color: balance >= 0 ? blueColor : redColor },
+  ];
+  const gap = 2.5;
+  const kw = (contentW - gap * (kpis.length - 1)) / kpis.length;
+  kpis.forEach((kpi, idx) => {
+    const x = marginX + idx * (kw + gap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, 28, kw, 12, 1.2, 1.2, 'FD');
+    doc.setFillColor(...kpi.color);
+    doc.rect(x, 28, 1.6, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.2);
+    doc.setTextColor(...grayColor);
+    doc.text(kpi.label, x + 3.8, 32.3);
+    doc.setFontSize(idx >= 2 ? 7.6 : 9.4);
+    doc.setTextColor(...kpi.color);
+    doc.text(kpi.value, x + 3.8, 37.5);
+  });
+
+  if (transactions.length === 0) {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(marginX, 45, contentW, 20, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...grayColor);
+    doc.text('Belum ada transaksi kas kontraktor tercatat.', pageWidth / 2, 57, { align: 'center' });
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN LAPORAN ARUS KAS KONTRAKTOR:', 74);
+  } else {
+    const sorted = [...transactions].sort((a, b) => b.date.localeCompare(a.date));
+    autoTable(doc, {
+      startY: 45,
+      margin: { left: marginX, right: marginX, top: 29, bottom: 14 },
+      theme: 'grid',
+      styles: { fontSize: 6.2, cellPadding: 1.8, textColor: [30, 41, 59], lineColor: [226, 232, 240] },
+      headStyles: { fillColor: navyColor, textColor: 255, fontStyle: 'bold', halign: 'center' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      head: [['No', 'No. Transaksi', 'Tanggal', 'Jenis', 'Kategori', 'Uraian', 'Pihak Terkait', 'Metode', 'Nominal', 'Status']],
+      body: sorted.map((t, idx) => [
+        String(idx + 1),
+        t.transactionNumber,
+        formatIDDateShort(t.date),
+        t.type,
+        t.category,
+        t.description,
+        t.recipientOrPayer || '-',
+        t.paymentMethod,
+        `${t.type === 'Pemasukan' ? '+' : '-'} ${formatIDR(t.amount)}`,
+        t.status,
+      ]),
+      foot: [
+        [
+          { content: 'SALDO KAS BERSIH (MASUK - KELUAR)', colSpan: 8, styles: { halign: 'right', fontStyle: 'bold' } },
+          { content: formatIDR(balance), styles: { halign: 'right', fontStyle: 'bold' } },
+          { content: '', colSpan: 1 },
+        ],
+      ],
+      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
+      columnStyles: {
+        0: { cellWidth: 8, halign: 'center' },
+        1: { cellWidth: 28, halign: 'center', fontStyle: 'bold' },
+        2: { cellWidth: 20, halign: 'center' },
+        3: { cellWidth: 19, halign: 'center', fontStyle: 'bold' },
+        4: { cellWidth: 32 },
+        5: { cellWidth: 'auto' },
+        6: { cellWidth: 28 },
+        7: { cellWidth: 22, halign: 'center' },
+        8: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
+        9: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 3) {
+          const val = String(data.cell.raw || '');
+          if (val === 'Pemasukan') {
+            data.cell.styles.textColor = [6, 95, 70];
+            data.cell.styles.fillColor = [236, 253, 245];
+          } else {
+            data.cell.styles.textColor = [185, 28, 28];
+            data.cell.styles.fillColor = [254, 242, 242];
+          }
+        }
+      },
+      didDrawPage: (data) => {
+        if (data.pageNumber > 1) renderBanner();
+      },
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const finalY = ((doc as any).lastAutoTable?.finalY || 120) + 10;
+    drawTripartitQRBlockLandscape(doc, project, docRef, 'PENGESAHAN LAPORAN ARUS KAS & KEUANGAN KONTRAKTOR:', finalY);
+  }
+
+  applyStandardFooters(doc, docRef, 'Laporan Arus Kas & Keuangan Internal Kontraktor Resmi');
+  const safeName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Arus_Kas_Kontraktor_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
 
 
 

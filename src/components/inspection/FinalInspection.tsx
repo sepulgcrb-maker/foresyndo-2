@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { WorkItem, ProjectInfo, UserRole, AuditLog, BASTSubmissionData, RolePermissions, BASTWorkflowStage } from '../../types';
+import { showToast, confirmAction } from '../common/AppDialogHost';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -33,6 +34,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { QRSignature } from '../common/QRSignature';
 import { BarcodeSVG } from '../common/BarcodeSVG';
 import { formatIDR, calculatePhysicalProgress } from '../../utils/calculations';
 import { generateBASTPDF } from '../../utils/exportEngine';
@@ -85,14 +87,14 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
   {
     ...primary,
     title: 'BAST-1 Utama Proyek (Serah Terima Pertama PHO)',
-    scopeDescription: 'Seluruh 14 sektor pekerjaan konstruksi fisik Gedung Foresyndo 2 Bandara Kertajati (100% Selesai)',
+    scopeDescription: 'Seluruh 11 sektor pekerjaan konstruksi fisik Gedung Foresyndo 2 Bandara Kertajati (100% Selesai)',
     contractNominal: project.contractValue,
   },
   {
     submissionId: `SUB-PARSIAL-01-${project.contractNumber}`,
-    submissionNumber: '018/SP-BAST/FGI-KTR/V/2026',
-    submissionDate: '2026-05-10',
-    targetHandoverDate: '2026-05-20',
+    submissionNumber: '018/SP-BAST/FGI-BKS/IV/2027',
+    submissionDate: '2027-04-01',
+    targetHandoverDate: '2027-04-05',
     contractorRepresentative: project.siteManager || 'EKO YULIANTO',
     contractorPosition: 'Site Manager Lapangan',
     contractorNotes: 'Serah terima pekerjaan struktur bawah mencakup pondasi tiang pancang, bore pile, dan pile cap.',
@@ -100,10 +102,10 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
     title: 'BAST-1 Parsial Tahap 1 (Substruktur)',
     scopeDescription: 'Pekerjaan Tanah, Pondasi Tiang Pancang Bore Pile, Pile Cap, & Tie Beam',
     contractNominal: Math.round(project.contractValue * 0.25),
-    bastNumber: 'BAST-PARSIAL-01/FGI/STR/2026',
-    handoverDate: '2026-05-20',
+    bastNumber: 'BAST-PARSIAL-01/FGI/STR/2027',
+    handoverDate: '2027-04-05',
     maintenancePeriodDays: 180,
-    maintenanceEndDate: '2026-11-16',
+    maintenanceEndDate: '2027-10-02',
     retentionPercent: 5,
     retentionValue: Math.round(project.contractValue * 0.25) * 0.05,
     attachments: INITIAL_BAST_ATTACHMENTS.map((a) => ({ ...a, isCompleted: true, verifiedByMK: true })),
@@ -111,39 +113,39 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
     contractorSignature: {
       signed: true,
       name: project.siteManager || 'EKO YULIANTO',
-      signedAt: '2026-05-18 14:30 WIB',
+      signedAt: '2027-04-03 14:30 WIB',
       signatureData: 'PRESET_VERIFIED_SM',
     },
     mkSignature: {
       signed: true,
       name: project.consultantMK || 'SAEPUL ANWAR',
-      signedAt: '2026-05-19 10:15 WIB',
+      signedAt: '2027-04-04 10:15 WIB',
       signatureData: 'PRESET_VERIFIED_MK',
     },
     ownerSignature: {
       signed: true,
       name: project.director || 'HASANUDIN',
-      signedAt: '2026-05-20 09:00 WIB',
+      signedAt: '2027-04-05 09:00 WIB',
       signatureData: 'PRESET_VERIFIED_OWNER',
     },
     isCompleted: true,
   },
   {
     submissionId: `SUB-PARSIAL-02-${project.contractNumber}`,
-    submissionNumber: '029/SP-BAST/FGI-KTR/VII/2026',
-    submissionDate: '2026-07-20',
-    targetHandoverDate: '2026-07-31',
+    submissionNumber: '029/SP-BAST/FGI-BKS/VII/2027',
+    submissionDate: '2027-07-01',
+    targetHandoverDate: '2027-07-05',
     contractorRepresentative: project.siteManager || 'EKO YULIANTO',
     contractorPosition: 'Site Manager Lapangan',
-    contractorNotes: 'Penyelesaian pekerjaan struktur utama lantai 1-4 dan dinding precast.',
+    contractorNotes: 'Penyelesaian pekerjaan struktur utama lantai 1-7 dan dinding inti.',
     stage: 'mk_recommended',
     title: 'BAST-1 Parsial Tahap 2 (Superstruktur)',
-    scopeDescription: 'Kolom Struktur, Balok, Plat Lantai 1 s/d 4, & Tangga Darurat',
+    scopeDescription: 'Kolom Struktur, Balok, Plat Lantai 1 s/d 7, & Tangga Darurat',
     contractNominal: 4250000000,
-    bastNumber: 'BAST-PARSIAL-02/FGI/STR-ARK/2026',
-    handoverDate: '2026-07-31',
+    bastNumber: 'BAST-PARSIAL-02/FGI/STR-ARK/2027',
+    handoverDate: '2027-07-05',
     maintenancePeriodDays: 180,
-    maintenanceEndDate: '2027-01-27',
+    maintenanceEndDate: '2028-01-01',
     retentionPercent: 5,
     retentionValue: 4250000000 * 0.05,
     attachments: INITIAL_BAST_ATTACHMENTS.map((a) => ({ ...a, isCompleted: true, verifiedByMK: true })),
@@ -151,13 +153,13 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
     contractorSignature: {
       signed: true,
       name: project.siteManager || 'EKO YULIANTO',
-      signedAt: '2026-07-28 11:20 WIB',
+      signedAt: '2027-07-03 11:20 WIB',
       signatureData: 'PRESET_VERIFIED_SM',
     },
     mkSignature: {
       signed: true,
       name: project.consultantMK || 'SAEPUL ANWAR',
-      signedAt: '2026-07-30 16:45 WIB',
+      signedAt: '2027-07-04 16:45 WIB',
       signatureData: 'PRESET_VERIFIED_MK',
     },
     ownerSignature: {
@@ -170,20 +172,20 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
   },
   {
     submissionId: `SUB-MEP-TC-${project.contractNumber}`,
-    submissionNumber: '035/SP-BAST/FGI-KTR/VIII/2026',
-    submissionDate: '2026-08-15',
-    targetHandoverDate: '2026-08-25',
+    submissionNumber: '035/SP-BAST/FGI-BKS/XI/2027',
+    submissionDate: '2027-11-10',
+    targetHandoverDate: '2027-11-15',
     contractorRepresentative: project.siteManager || 'EKO YULIANTO',
     contractorPosition: 'Site Manager Lapangan',
-    contractorNotes: 'Pengujian beban genset 250kVA, trafo TM, lift penumpang, dan sprinkler kebakaran.',
+    contractorNotes: 'Pengujian beban genset 200kVA, trafo TM, lift penumpang, dan sprinkler kebakaran.',
     stage: 'submitted',
     title: 'BAST Pengujian & Komisioning MEP Utilitas',
-    scopeDescription: 'Testing & Commissioning Genset, Chiller HVAC, Trafo, & Fire Hydrant System',
+    scopeDescription: 'Testing & Commissioning Genset, HVAC, Trafo, Lift, & Fire Hydrant System',
     contractNominal: 2850000000,
-    bastNumber: 'BAST-MEP-TC/FGI/2026/04',
-    handoverDate: '2026-08-25',
+    bastNumber: 'BAST-MEP-TC/FGI/2027/04',
+    handoverDate: '2027-11-15',
     maintenancePeriodDays: 180,
-    maintenanceEndDate: '2027-02-21',
+    maintenanceEndDate: '2028-05-13',
     retentionPercent: 5,
     retentionValue: 2850000000 * 0.05,
     attachments: INITIAL_BAST_ATTACHMENTS.map((a, i) => ({ ...a, isCompleted: i < 5, verifiedByMK: i < 3 })),
@@ -191,7 +193,7 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
     contractorSignature: {
       signed: true,
       name: project.siteManager || 'EKO YULIANTO',
-      signedAt: '2026-08-20 09:40 WIB',
+      signedAt: '2027-11-12 09:40 WIB',
       signatureData: 'PRESET_VERIFIED_SM',
     },
     mkSignature: {
@@ -210,20 +212,20 @@ const getInitialBastList = (project: ProjectInfo, primary: BASTSubmissionData): 
   },
   {
     submissionId: `SUB-LANS-01-${project.contractNumber}`,
-    submissionNumber: '044/SP-BAST/FGI-KTR/IX/2026',
-    submissionDate: '2026-09-08',
-    targetHandoverDate: '2026-09-30',
+    submissionNumber: '044/SP-BAST/FGI-BKS/XII/2027',
+    submissionDate: '2027-12-20',
+    targetHandoverDate: '2028-01-05',
     contractorRepresentative: project.siteManager || 'EKO YULIANTO',
     contractorPosition: 'Site Manager Lapangan',
     contractorNotes: 'Pekerjaan perkerasan jalan lingkungan, paving block drop-off, dan lansekap.',
     stage: 'draft',
     title: 'BAST Pekerjaan Lansekap & Drainase Kawasan (Draft)',
-    scopeDescription: 'Paving Block Akses Utama, Saluran U-Ditch Keliling, & Taman Depan Lobby',
+    scopeDescription: 'Paving Block Akses Utama, Saluran Drainase Keliling, & Lansekap',
     contractNominal: 950000000,
-    bastNumber: 'BAST-LANS-01/FGI/2026',
-    handoverDate: '2026-09-30',
+    bastNumber: 'BAST-LANS-01/FGI/2028',
+    handoverDate: '2028-01-05',
     maintenancePeriodDays: 180,
-    maintenanceEndDate: '2027-03-29',
+    maintenanceEndDate: '2028-07-03',
     retentionPercent: 5,
     retentionValue: 950000000 * 0.05,
     attachments: INITIAL_BAST_ATTACHMENTS.map((a, i) => ({ ...a, isCompleted: i < 2, verifiedByMK: false })),
@@ -291,17 +293,17 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     }
     return {
       submissionId: `SUB-PHO-${project.contractNumber}`,
-      submissionNumber: `042/FGI-KONT/BAST-1/IX/2026`,
+      submissionNumber: `042/FGI-BKS/BAST-1/I/2028`,
       submissionDate: new Date().toISOString().split('T')[0],
       targetHandoverDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
       contractorRepresentative: project.siteManager || 'EKO YULIANTO',
       contractorPosition: 'Site Manager Lapangan',
       contractorNotes:
-        'Seluruh pekerjaan konstruksi fisik 14 sektor telah terselesaikan 100%. As-Built Drawing dan hasil uji coba T&C terlampir lengkap.',
+        'Seluruh pekerjaan konstruksi fisik 11 sektor telah terselesaikan 100%. As-Built Drawing dan hasil uji coba T&C terlampir lengkap.',
       stage: project.status === 'Selesai' ? 'finalized' : 'draft',
       attachments: INITIAL_BAST_ATTACHMENTS,
       punchList: INITIAL_PUNCH_LIST,
-      mkRecommendationLetterNo: `REK-PHO/MK/${project.contractNumber}/2026`,
+      mkRecommendationLetterNo: `REK-PHO/MK/${project.contractNumber}/2028`,
       mkRecommendationDate: '',
       mkRecommendationNotes:
         'Pekerjaan fisik dinilai telah memenuhi spesifikasi teknis dan gambar terlaksana.',
@@ -310,7 +312,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
       ownerApprovalNotes:
         'Disetujui untuk penerbitan BAST-1 dan pelaksanaan retensi 5%.',
       ownerApprovedBy: project.director || 'HASANUDIN',
-      bastNumber: `BAST-1/FGI/${project.contractNumber}/2026`,
+      bastNumber: `BAST-1/FGI/${project.contractNumber}/2028`,
       handoverDate: new Date().toISOString().split('T')[0],
       maintenancePeriodDays: 180,
       maintenanceEndDate: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
@@ -751,7 +753,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     syncWithDocumentStatus(updated, 'consultant');
     onAddAuditLog(
       'Bulk Verifikasi Konsultan MK 100%',
-      `Konsultan MK (${consultantName}) memverifikasi kelayakan fisik seluruh 14 sektor pekerjaan konstruksi.`
+      `Konsultan MK (${consultantName}) memverifikasi kelayakan fisik seluruh 11 sektor pekerjaan konstruksi.`
     );
   };
 
@@ -774,7 +776,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     syncWithDocumentStatus(updated, 'owner');
     onAddAuditLog(
       'Bulk Persetujuan Owner 100%',
-      `Owner/Direktur (${ownerName}) memberikan pengesahan kelayakan seluruh 14 sektor pekerjaan konstruksi.`
+      `Owner/Direktur (${ownerName}) memberikan pengesahan kelayakan seluruh 11 sektor pekerjaan konstruksi.`
     );
   };
 
@@ -1045,17 +1047,17 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
   // Helper to create clean initial BAST submission
   const getCleanSubmission = (): BASTSubmissionData => ({
     submissionId: `SUB-PHO-${project.contractNumber}`,
-    submissionNumber: `042/FGI-KONT/BAST-1/IX/2026`,
+    submissionNumber: `042/FGI-BKS/BAST-1/I/2028`,
     submissionDate: new Date().toISOString().split('T')[0],
     targetHandoverDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     contractorRepresentative: project.siteManager || 'EKO YULIANTO',
     contractorPosition: 'Site Manager Lapangan',
     contractorNotes:
-      'Seluruh pekerjaan konstruksi fisik 14 sektor telah terselesaikan 100%. As-Built Drawing dan hasil uji coba T&C terlampir lengkap.',
+      'Seluruh pekerjaan konstruksi fisik 11 sektor telah terselesaikan 100%. As-Built Drawing dan hasil uji coba T&C terlampir lengkap.',
     stage: 'draft',
     attachments: INITIAL_BAST_ATTACHMENTS.map((a) => ({ ...a, isCompleted: false, verifiedByMK: false })),
     punchList: INITIAL_PUNCH_LIST.map((p) => ({ ...p, isResolved: false, verifiedByMK: false })),
-    mkRecommendationLetterNo: `REK-PHO/MK/${project.contractNumber}/2026`,
+    mkRecommendationLetterNo: `REK-PHO/MK/${project.contractNumber}/2028`,
     mkRecommendationDate: '',
     mkRecommendationNotes: '',
     mkVerifiedBy: project.consultantMK || 'SAEPUL ANWAR',
@@ -1097,7 +1099,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
       const clean = getCleanInspections();
       setInspections(clean);
       localStorage.removeItem('FORESYNDO_V3_INSPECTIONS');
-      actionsDone.push('Checklist 14 Sektor (0%)');
+      actionsDone.push('Checklist 11 Sektor (0%)');
     }
 
     if (options.resetWorkflow) {
@@ -1153,20 +1155,30 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
   };
 
   // Quick Reset Checklist
-  const handleResetChecklist = () => {
-    if (window.confirm('Apakah Anda yakin ingin mereset seluruh checklist inspeksi 14 sektor ke status 0% (belum lulus)?')) {
+  const handleResetChecklist = async () => {
+    const ok = await confirmAction('Apakah Anda yakin ingin mereset seluruh checklist inspeksi 11 sektor ke status 0% (belum lulus)?', {
+      title: 'Reset Checklist Inspeksi',
+      confirmLabel: 'Ya, Reset Checklist',
+      danger: true,
+    });
+    if (ok) {
       const clean = getCleanInspections();
       setInspections(clean);
       localStorage.removeItem('FORESYNDO_V3_INSPECTIONS');
-      onAddAuditLog('Reset Checklist Inspeksi Sektor', 'Semua persetujuan inspeksi 14 sektor diatur ulang ke 0%.');
-      setResetSuccessToast('Seluruh checklist inspeksi 14 sektor berhasil direset ke 0%');
+      onAddAuditLog('Reset Checklist Inspeksi Sektor', 'Semua persetujuan inspeksi 11 sektor diatur ulang ke 0%.');
+      setResetSuccessToast('Seluruh checklist inspeksi 11 sektor berhasil direset ke 0%');
       setTimeout(() => setResetSuccessToast(null), 3500);
     }
   };
 
   // Quick Reset Signatures
-  const handleResetSignatures = () => {
-    if (window.confirm('Apakah Anda yakin ingin mengosongkan seluruh tanda tangan digital dan coretan kanvas 3 pihak?')) {
+  const handleResetSignatures = async () => {
+    const ok = await confirmAction('Apakah Anda yakin ingin mengosongkan seluruh tanda tangan Barcode QR 3 pihak?', {
+      title: 'Reset Tanda Tangan QR',
+      confirmLabel: 'Ya, Kosongkan',
+      danger: true,
+    });
+    if (ok) {
       clearCanvasSM();
       clearCanvasMK();
       clearCanvasDir();
@@ -1181,15 +1193,20 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
         isCompleted: false,
       }));
       localStorage.removeItem('FORESYNDO_V3_BAST_DATA');
-      onAddAuditLog('Reset Tanda Tangan Tripartit', 'Semua tanda tangan digital dan goresan kanvas BAST-1 berhasil dikosongkan.');
-      setResetSuccessToast('Seluruh tanda tangan digital Tripartit berhasil dikosongkan');
+      onAddAuditLog('Reset Tanda Tangan Tripartit', 'Semua tanda tangan Barcode QR BAST-1 berhasil dikosongkan.');
+      setResetSuccessToast('Seluruh tanda tangan Barcode QR Tripartit berhasil dikosongkan');
       setTimeout(() => setResetSuccessToast(null), 3500);
     }
   };
 
   // Quick Reset Workflow
-  const handleResetWorkflow = () => {
-    if (window.confirm('Kembalikan tahapan pengajuan BAST aktif ke status Draft awal?')) {
+  const handleResetWorkflow = async () => {
+    const ok = await confirmAction('Kembalikan tahapan pengajuan BAST aktif ke status Draft awal?', {
+      title: 'Reset Alur BAST',
+      confirmLabel: 'Ya, Kembalikan',
+      danger: true,
+    });
+    if (ok) {
       const clean = getCleanSubmission();
       setSubmission(clean);
       localStorage.removeItem('FORESYNDO_V3_BAST_SUBMISSION');
@@ -1202,12 +1219,12 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
   // Final Handover Execution
   const handleFinalizeBAST = () => {
     if (!bastData.siteManagerSignatureData || !bastData.directorSignatureData) {
-      alert('Tanda tangan digital Site Manager dan Direktur wajib diisi sebelum pengesahan BAST-1.');
+      showToast('Tanda tangan Barcode QR Site Manager dan Direktur wajib diisi sebelum pengesahan BAST-1.', 'warning');
       return;
     }
 
     if (!isFullyApproved) {
-      alert('Semua sektor pekerjaan harus lulus inspeksi Site Manager & Direktur.');
+      showToast('Semua sektor pekerjaan harus lulus inspeksi Site Manager & Direktur.', 'warning');
       return;
     }
 
@@ -1743,7 +1760,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                       onClick={handleApproveAllConsultant}
                       disabled={allConsultantApproved}
                       className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[11px] shrink-0 transition-all cursor-pointer"
-                      title="Verifikasi seluruh 14 sektor pekerjaan fisik sebagai Konsultan MK"
+                      title="Verifikasi seluruh 11 sektor pekerjaan fisik sebagai Konsultan MK"
                     >
                       {allConsultantApproved ? '✓ Terverifikasi 100%' : '✓ Verifikasi Semua'}
                     </button>
@@ -1903,7 +1920,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                 <button
                   onClick={handleResetChecklist}
                   className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-rose-100 hover:text-rose-700 dark:hover:bg-rose-950/60 dark:hover:text-rose-300 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-600 font-bold text-xs shrink-0 transition-all cursor-pointer flex items-center gap-1 ml-1"
-                  title="Reset seluruh checklist inspeksi 14 sektor ke status belum lulus (0%)"
+                  title="Reset seluruh checklist inspeksi 11 sektor ke status belum lulus (0%)"
                 >
                   <RotateCcw className="w-3 h-3 text-rose-500" /> Reset
                 </button>
@@ -2306,26 +2323,27 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                     </div>
                   </div>
 
-                  <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-1 relative overflow-hidden">
-                    {bastData.siteManagerSignatureData === 'PRESET_VERIFIED_SM' ? (
-                      <div className="h-32 flex flex-col items-center justify-center text-center p-3 bg-blue-50 text-blue-900 rounded-lg">
-                        <QrCode className="w-10 h-10 text-blue-700 mb-1" />
-                        <span className="text-xs font-black">VERIFIED QR SIGNATURE</span>
-                        <span className="text-[10px] text-blue-600 font-mono">ID: SM-FORESYNDO-AP2026</span>
+                  <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-2 relative overflow-hidden">
+                    {bastData.siteManagerSignatureData ? (
+                      <div className="min-h-32 flex flex-col items-center justify-center text-center p-2 bg-blue-50/70 rounded-lg">
+                        <QRSignature
+                          role="Site Manager Kontraktor"
+                          name={bastData.siteManagerName || project.siteManager || 'EKO YULIANTO'}
+                          docRef={bastData.bastNumber || project.contractNumber}
+                          signedAt={bastData.siteManagerSignedAt || undefined}
+                          size={68}
+                          badgeLabel="TTD QR Kontraktor Sah"
+                        />
                       </div>
                     ) : (
-                      <canvas
-                        ref={smCanvasRef}
-                        width={320}
-                        height={128}
-                        onMouseDown={startDrawingSM}
-                        onMouseMove={drawSM}
-                        onMouseUp={stopDrawingSM}
-                        onTouchStart={startDrawingSM}
-                        onTouchMove={drawSM}
-                        onTouchEnd={stopDrawingSM}
-                        className="w-full h-32 touch-none cursor-crosshair bg-white rounded-lg"
-                      />
+                      <button
+                        type="button"
+                        onClick={handleUsePresetSMSignature}
+                        className="w-full h-32 flex flex-col items-center justify-center gap-2 bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <QrCode className="w-8 h-8" />
+                        <span className="text-xs font-bold">Klik untuk Terbitkan Tanda Tangan QR</span>
+                      </button>
                     )}
                   </div>
                   {bastData.siteManagerSignedAt && (
@@ -2384,26 +2402,27 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                     </div>
                   </div>
 
-                  <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-1 relative overflow-hidden">
-                    {bastData.consultantMKSignatureData === 'PRESET_VERIFIED_MK' ? (
-                      <div className="h-32 flex flex-col items-center justify-center text-center p-3 bg-amber-50 text-amber-900 rounded-lg">
-                        <QrCode className="w-10 h-10 text-amber-700 mb-1" />
-                        <span className="text-xs font-black">VERIFIED QR SIGNATURE</span>
-                        <span className="text-[10px] text-amber-600 font-mono">ID: MK-FORESYNDO-HG2026</span>
+                  <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-2 relative overflow-hidden">
+                    {bastData.consultantMKSignatureData ? (
+                      <div className="min-h-32 flex flex-col items-center justify-center text-center p-2 bg-amber-50/70 rounded-lg">
+                        <QRSignature
+                          role="Konsultan Pengawas MK"
+                          name={bastData.consultantMKName || project.consultantMK || 'SAEPUL ANWAR'}
+                          docRef={bastData.bastNumber || project.contractNumber}
+                          signedAt={bastData.consultantMKSignedAt || undefined}
+                          size={68}
+                          badgeLabel="TTD QR MK Sah"
+                        />
                       </div>
                     ) : (
-                      <canvas
-                        ref={mkCanvasRef}
-                        width={320}
-                        height={128}
-                        onMouseDown={startDrawingMK}
-                        onMouseMove={drawMK}
-                        onMouseUp={stopDrawingMK}
-                        onTouchStart={startDrawingMK}
-                        onTouchMove={drawMK}
-                        onTouchEnd={stopDrawingMK}
-                        className="w-full h-32 touch-none cursor-crosshair bg-white rounded-lg"
-                      />
+                      <button
+                        type="button"
+                        onClick={handleUsePresetMKSignature}
+                        className="w-full h-32 flex flex-col items-center justify-center gap-2 bg-slate-50 hover:bg-amber-50 text-slate-600 hover:text-amber-700 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <QrCode className="w-8 h-8" />
+                        <span className="text-xs font-bold">Klik untuk Terbitkan Tanda Tangan QR</span>
+                      </button>
                     )}
                   </div>
                   {bastData.consultantMKSignedAt && (
@@ -2462,26 +2481,27 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                     </div>
                   </div>
 
-                  <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-1 relative overflow-hidden">
-                    {bastData.directorSignatureData === 'PRESET_VERIFIED_DIR' ? (
-                      <div className="h-32 flex flex-col items-center justify-center text-center p-3 bg-emerald-50 text-emerald-900 rounded-lg">
-                        <QrCode className="w-10 h-10 text-emerald-700 mb-1" />
-                        <span className="text-xs font-black">VERIFIED QR SIGNATURE</span>
-                        <span className="text-[10px] text-emerald-600 font-mono">ID: DIR-FORESYNDO-BS2026</span>
+                  <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-2 relative overflow-hidden">
+                    {bastData.directorSignatureData ? (
+                      <div className="min-h-32 flex flex-col items-center justify-center text-center p-2 bg-emerald-50/70 rounded-lg">
+                        <QRSignature
+                          role="Direktur Utama Owner"
+                          name={bastData.directorName || project.director || 'HASANUDIN'}
+                          docRef={bastData.bastNumber || project.contractNumber}
+                          signedAt={bastData.directorSignedAt || undefined}
+                          size={68}
+                          badgeLabel="TTD QR Owner Sah"
+                        />
                       </div>
                     ) : (
-                      <canvas
-                        ref={dirCanvasRef}
-                        width={320}
-                        height={128}
-                        onMouseDown={startDrawingDir}
-                        onMouseMove={drawDir}
-                        onMouseUp={stopDrawingDir}
-                        onTouchStart={startDrawingDir}
-                        onTouchMove={drawDir}
-                        onTouchEnd={stopDrawingDir}
-                        className="w-full h-32 touch-none cursor-crosshair bg-white rounded-lg"
-                      />
+                      <button
+                        type="button"
+                        onClick={handleUsePresetDirSignature}
+                        className="w-full h-32 flex flex-col items-center justify-center gap-2 bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <QrCode className="w-8 h-8" />
+                        <span className="text-xs font-bold">Klik untuk Terbitkan Tanda Tangan QR</span>
+                      </button>
                     )}
                   </div>
                   {bastData.directorSignedAt && (
@@ -2506,10 +2526,10 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-semibold">
                 <div className={`p-3 rounded-xl border ${allSMApproved ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
-                  {allSMApproved ? '✓ 14 Sektor Lulus SM' : '✗ Belum Semua Sektor Lulus SM'}
+                  {allSMApproved ? '✓ 11 Sektor Lulus SM' : '✗ Belum Semua Sektor Lulus SM'}
                 </div>
                 <div className={`p-3 rounded-xl border ${allDirApproved ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
-                  {allDirApproved ? '✓ 14 Sektor Lulus Direktur' : '✗ Belum Semua Sektor Lulus Direktur'}
+                  {allDirApproved ? '✓ 11 Sektor Lulus Direktur' : '✗ Belum Semua Sektor Lulus Direktur'}
                 </div>
                 <div className={`p-3 rounded-xl border ${bastData.siteManagerSignatureData ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
                   {bastData.siteManagerSignatureData ? '✓ TTD Kontraktor Siap' : '✗ TTD Kontraktor Belum Ada'}
@@ -2525,7 +2545,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                     type="button"
                     onClick={handleResetSignatures}
                     className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-800 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
-                    title="Kosongkan seluruh tanda tangan digital dan coretan kanvas Tripartit"
+                    title="Kosongkan seluruh tanda tangan Barcode QR Tripartit"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-rose-400" /> Reset Tanda Tangan
                   </button>
@@ -2677,7 +2697,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
               {/* 14 Sectors Table Breakdown */}
               <div className="space-y-2">
                 <h3 className="font-black text-xs text-blue-950 uppercase">
-                  REKAPITULASI 14 SEKTOR PEKERJAAN TERINSPEKSI:
+                  REKAPITULASI 11 SEKTOR PEKERJAAN TERINSPEKSI:
                 </h3>
                 <div className="overflow-x-auto border border-slate-300 rounded-lg">
                   <table className="w-full text-left text-[10px] border-collapse">
@@ -2712,15 +2732,14 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                   <span className="text-[10px] font-bold text-slate-500 uppercase block">PIHAK PERTAMA (KONTRAKTOR)</span>
                   <span className="font-bold text-slate-900 block text-[11px]">{bastData.siteManagerName}</span>
                   <div className="h-28 flex items-center justify-center border border-slate-200 rounded-lg bg-slate-50 p-2">
-                    {bastData.siteManagerSignatureData === 'PRESET_VERIFIED_SM' ? (
-                      <div className="flex flex-col items-center space-y-1">
-                        <QRCodeSVG value={`FORESYNDO-BAST-SIGN:${bastData.bastNumber}:SM`} size={54} level="M" />
-                        <span className="text-[8px] font-mono font-black text-blue-900 tracking-tight">
-                          VERIFIED QR SIGNATURE
-                        </span>
-                      </div>
-                    ) : bastData.siteManagerSignatureData ? (
-                      <img src={bastData.siteManagerSignatureData} alt="TTD SM" className="max-h-24 max-w-full object-contain" />
+                    {bastData.siteManagerSignatureData ? (
+                      <QRSignature
+                        role="Kontraktor Pelaksana (Site Manager)"
+                        name={bastData.siteManagerName || project.siteManager || 'EKO YULIANTO'}
+                        docRef={bastData.bastNumber}
+                        signedAt={bastData.siteManagerSignedAt}
+                        size={56}
+                      />
                     ) : (
                       <span className="text-slate-400 italic text-[10px]">[ Belum Ditandatangani ]</span>
                     )}
@@ -2733,16 +2752,13 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                   <span className="text-[10px] font-bold text-slate-500 uppercase block">PIHAK KETIGA (PENGAWAS MK)</span>
                   <span className="font-bold text-slate-900 block text-[11px]">{bastData.consultantMKName || project.consultantMK || 'SAEPUL ANWAR'}</span>
                   <div className="h-28 flex items-center justify-center border border-slate-200 rounded-lg bg-slate-50 p-2">
-                    {bastData.consultantMKSignatureData === 'PRESET_VERIFIED_MK' || !bastData.consultantMKSignatureData ? (
-                      <div className="flex flex-col items-center space-y-1">
-                        <QRCodeSVG value={`FORESYNDO-BAST-SIGN:${bastData.bastNumber}:MK`} size={54} level="M" />
-                        <span className="text-[8px] font-mono font-black text-amber-900 tracking-tight">
-                          VERIFIED QR SIGNATURE
-                        </span>
-                      </div>
-                    ) : (
-                      <img src={bastData.consultantMKSignatureData} alt="TTD MK" className="max-h-24 max-w-full object-contain" />
-                    )}
+                    <QRSignature
+                      role="Konsultan Pengawas (MK)"
+                      name={bastData.consultantMKName || project.consultantMK || 'SAEPUL ANWAR'}
+                      docRef={bastData.bastNumber}
+                      signedAt={bastData.consultantMKSignedAt}
+                      size={56}
+                    />
                   </div>
                   <span className="text-[9px] text-slate-500 font-mono block">Team Leader Konsultan MK</span>
                 </div>
@@ -2752,15 +2768,14 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
                   <span className="text-[10px] font-bold text-slate-500 uppercase block">PIHAK KEDUA (OWNER / DIREKTUR)</span>
                   <span className="font-bold text-slate-900 block text-[11px]">{bastData.directorName}</span>
                   <div className="h-28 flex items-center justify-center border border-slate-200 rounded-lg bg-slate-50 p-2">
-                    {bastData.directorSignatureData === 'PRESET_VERIFIED_DIR' ? (
-                      <div className="flex flex-col items-center space-y-1">
-                        <QRCodeSVG value={`FORESYNDO-BAST-SIGN:${bastData.bastNumber}:DIR`} size={54} level="M" />
-                        <span className="text-[8px] font-mono font-black text-emerald-900 tracking-tight">
-                          VERIFIED QR SIGNATURE
-                        </span>
-                      </div>
-                    ) : bastData.directorSignatureData ? (
-                      <img src={bastData.directorSignatureData} alt="TTD Direktur" className="max-h-24 max-w-full object-contain" />
+                    {bastData.directorSignatureData ? (
+                      <QRSignature
+                        role="Pemberi Tugas (Owner)"
+                        name={bastData.directorName || project.director || 'HASANUDIN'}
+                        docRef={bastData.bastNumber}
+                        signedAt={bastData.directorSignedAt}
+                        size={56}
+                      />
                     ) : (
                       <span className="text-slate-400 italic text-[10px]">[ Belum Ditandatangani ]</span>
                     )}

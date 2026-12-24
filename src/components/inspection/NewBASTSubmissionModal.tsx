@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { showToast } from '../common/AppDialogHost';
 import {
   X,
   Check,
@@ -23,6 +24,7 @@ import {
   Briefcase,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { QRSignature } from '../common/QRSignature';
 import { WorkItem, ProjectInfo, UserRole, BASTSubmissionData, BASTAttachmentChecklist } from '../../types';
 
 interface NewBASTSubmissionModalProps {
@@ -351,13 +353,13 @@ export const NewBASTSubmissionModal: React.FC<NewBASTSubmissionModalProps> = ({
     e.preventDefault();
 
     if (selectedItemIds.length === 0) {
-      alert('Pilih setidaknya 1 item pekerjaan yang telah berstatus Selesai untuk diajukan dalam BAST.');
+      showToast('Pilih setidaknya 1 item pekerjaan yang telah berstatus Selesai untuk diajukan dalam BAST.', 'warning');
       setActiveStep(1);
       return;
     }
 
     if (!submissionNumber.trim()) {
-      alert('Nomor Surat Permohonan BAST wajib diisi.');
+      showToast('Nomor Surat Permohonan BAST wajib diisi.', 'warning');
       setActiveStep(2);
       return;
     }
@@ -904,7 +906,7 @@ export const NewBASTSubmissionModal: React.FC<NewBASTSubmissionModalProps> = ({
                     Penandatanganan Digital Bersama (Kontraktor &amp; Konsultan Pengawas MK)
                   </strong>
                   <span>
-                    Bubuhkan tanda tangan digital langsung pada kanvas di bawah menggunakan kursor mouse atau sentuhan layar sentuh (touchscreen). Anda juga dapat memilih opsi <strong>QR Verified</strong> untuk tanda tangan terenkripsi otomatis.
+                    Seluruh tanda tangan digital pada berkas ini menggunakan <strong>Barcode QR terverifikasi</strong> yang memuat referensi dokumen, nama penandatangan, peran, dan kode verifikasi unik. Klik tombol terbitkan untuk mengesahkan tanda tangan masing-masing pihak.
                   </span>
                 </div>
               </div>
@@ -960,34 +962,27 @@ export const NewBASTSubmissionModal: React.FC<NewBASTSubmissionModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-1 relative overflow-hidden">
-                      {contractorSignatureData === 'PRESET_VERIFIED_SM' ? (
-                        <div className="h-32 flex flex-col items-center justify-center text-center p-3 bg-blue-50 text-blue-900 rounded-lg">
-                          <QRCodeSVG
-                            value={`FORESYNDO-BAST-SUBMISSION:${submissionNumber}:KTR:${contractorName}`}
-                            size={52}
-                            level="M"
+                    <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-2 relative overflow-hidden">
+                      {contractorSignatureData ? (
+                        <div className="min-h-32 flex flex-col items-center justify-center text-center p-2 bg-blue-50/70 rounded-lg">
+                          <QRSignature
+                            role="Kontraktor Pelaksana"
+                            name={contractorName || project.siteManager || 'EKO YULIANTO'}
+                            docRef={submissionNumber || project.contractNumber}
+                            signedAt={contractorSignedAt || undefined}
+                            size={68}
+                            badgeLabel="TTD QR Kontraktor Sah"
                           />
-                          <span className="text-[10px] font-mono font-black text-blue-900 mt-1">
-                            VERIFIED DIGITAL QR SIGNATURE
-                          </span>
-                          <span className="text-[9px] text-blue-600 font-mono">
-                            ID: KTR-{project.contractNumber}
-                          </span>
                         </div>
                       ) : (
-                        <canvas
-                          ref={contractorCanvasRef}
-                          width={360}
-                          height={128}
-                          onMouseDown={startDrawingContractor}
-                          onMouseMove={drawContractor}
-                          onMouseUp={stopDrawingContractor}
-                          onTouchStart={startDrawingContractor}
-                          onTouchMove={drawContractor}
-                          onTouchEnd={stopDrawingContractor}
-                          className="w-full h-32 touch-none cursor-crosshair bg-white rounded-lg"
-                        />
+                        <button
+                          type="button"
+                          onClick={handleUsePresetContractorQR}
+                          className="w-full h-32 flex flex-col items-center justify-center gap-2 bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <QrCode className="w-8 h-8" />
+                          <span className="text-xs font-bold">Klik untuk Terbitkan Tanda Tangan QR</span>
+                        </button>
                       )}
                     </div>
                     {contractorSignedAt && (
@@ -1047,34 +1042,27 @@ export const NewBASTSubmissionModal: React.FC<NewBASTSubmissionModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-1 relative overflow-hidden">
-                      {consultantSignatureData === 'PRESET_VERIFIED_MK' ? (
-                        <div className="h-32 flex flex-col items-center justify-center text-center p-3 bg-emerald-50 text-emerald-900 rounded-lg">
-                          <QRCodeSVG
-                            value={`FORESYNDO-BAST-SUBMISSION:${submissionNumber}:MK:${consultantName}`}
-                            size={52}
-                            level="M"
+                    <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-2 relative overflow-hidden">
+                      {consultantSignatureData ? (
+                        <div className="min-h-32 flex flex-col items-center justify-center text-center p-2 bg-emerald-50/70 rounded-lg">
+                          <QRSignature
+                            role="Konsultan Pengawas MK"
+                            name={consultantName || project.consultantMK || 'SAEPUL ANWAR'}
+                            docRef={submissionNumber || project.contractNumber}
+                            signedAt={consultantSignedAt || undefined}
+                            size={68}
+                            badgeLabel="TTD QR MK Sah"
                           />
-                          <span className="text-[10px] font-mono font-black text-emerald-900 mt-1">
-                            VERIFIED DIGITAL QR SIGNATURE
-                          </span>
-                          <span className="text-[9px] text-emerald-600 font-mono">
-                            ID: MK-{project.contractNumber}
-                          </span>
                         </div>
                       ) : (
-                        <canvas
-                          ref={consultantCanvasRef}
-                          width={360}
-                          height={128}
-                          onMouseDown={startDrawingConsultant}
-                          onMouseMove={drawConsultant}
-                          onMouseUp={stopDrawingConsultant}
-                          onTouchStart={startDrawingConsultant}
-                          onTouchMove={drawConsultant}
-                          onTouchEnd={stopDrawingConsultant}
-                          className="w-full h-32 touch-none cursor-crosshair bg-white rounded-lg"
-                        />
+                        <button
+                          type="button"
+                          onClick={handleUsePresetConsultantQR}
+                          className="w-full h-32 flex flex-col items-center justify-center gap-2 bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <QrCode className="w-8 h-8" />
+                          <span className="text-xs font-bold">Klik untuk Terbitkan Tanda Tangan QR</span>
+                        </button>
                       )}
                     </div>
                     {consultantSignedAt && (

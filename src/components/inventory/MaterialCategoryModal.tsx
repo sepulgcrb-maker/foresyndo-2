@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { confirmAction } from '../common/AppDialogHost';
 import {
   Tag,
   Plus,
@@ -262,14 +263,17 @@ export const MaterialCategoryModal: React.FC<MaterialCategoryModalProps> = ({
                     {!isDefault && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (
-                            count > 0 &&
-                            !window.confirm(
-                              `Ada ${count} material yang saat ini menggunakan kategori "${cat}". Apakah Anda yakin ingin menghapus kategori ini?`
-                            )
-                          ) {
-                            return;
+                        onClick={async () => {
+                          if (count > 0) {
+                            const ok = await confirmAction(
+                              `Ada ${count} material yang saat ini menggunakan kategori "${cat}". Apakah Anda yakin ingin menghapus kategori ini?`,
+                              {
+                                title: 'Hapus Kategori Material',
+                                confirmLabel: 'Ya, Hapus',
+                                danger: true,
+                              }
+                            );
+                            if (!ok) return;
                           }
                           onDeleteCategory(cat);
                         }}

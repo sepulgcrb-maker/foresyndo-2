@@ -73,10 +73,9 @@ export const WorkforceHeatmap: React.FC<WorkforceHeatmapProps> = ({
   const [exportNotification, setExportNotification] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
-  // Reference "Today" date for the project (2026-09-26)
+  // Reference "Today" date for the project window (2027-01-31: Akhir Bulan ke-1 Pelaksanaan)
   const referenceDate = useMemo(() => {
-    // Uses 2026-09-26 as the active project date
-    const d = new Date(2026, 8, 26); // September 26, 2026
+    const d = new Date(2027, 0, 31); // January 31, 2027
     return d;
   }, []);
 

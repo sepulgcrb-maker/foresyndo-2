@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { QRSignature } from '../common/QRSignature';
+import { showToast } from '../common/AppDialogHost';
 import {
   ProjectInfo,
   WorkItem,
@@ -111,9 +113,9 @@ export const INITIAL_PUNCH_LIST: BASTPunchListItem[] = [
     sectorName: 'Pekerjaan Pengecatan & Finishing',
     description: 'Perapihan noda cat pada plint lantai koridor lantai 2 sisi timur',
     severity: 'Ringan',
-    deadlineDate: '2026-09-20',
+    deadlineDate: '2027-12-20',
     isResolved: true,
-    resolvedDate: '2026-09-18',
+    resolvedDate: '2027-12-18',
     verifiedByMK: true,
   },
   {
@@ -121,9 +123,9 @@ export const INITIAL_PUNCH_LIST: BASTPunchListItem[] = [
     sectorName: 'Pekerjaan Elektrikal & Lighting',
     description: 'Penggantian 1 unit armature downlight LED di ruang rapat direksi yang berkedip',
     severity: 'Ringan',
-    deadlineDate: '2026-09-22',
+    deadlineDate: '2027-12-22',
     isResolved: true,
-    resolvedDate: '2026-09-19',
+    resolvedDate: '2027-12-19',
     verifiedByMK: true,
   },
   {
@@ -131,7 +133,7 @@ export const INITIAL_PUNCH_LIST: BASTPunchListItem[] = [
     sectorName: 'Pekerjaan Sanitasi & Plumbing',
     description: 'Penyetelan tekanan debit kran wastafel toilet lantai 1',
     severity: 'Ringan',
-    deadlineDate: '2026-09-25',
+    deadlineDate: '2027-12-28',
     isResolved: false,
     verifiedByMK: false,
   },
@@ -223,7 +225,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
       number: 3,
       title: 'Opname Bersama & Verifikasi Punch List',
       party: 'Konsultan MK & Kontraktor',
-      description: 'Joint inspection lapangan 14 sektor pekerjaan dan penyelesaian perbaikan cacat mutu',
+      description: 'Joint inspection lapangan 11 sektor pekerjaan dan penyelesaian perbaikan cacat mutu',
       badge: 'Tahap 3',
     },
     {
@@ -276,7 +278,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
   // Workflow Action Handlers
   const handleContractorSubmit = () => {
     if (!allAttachmentsReady) {
-      alert('Mohon lengkapi semua dokumen prasyarat lampiran BAST-1 sebelum mengajukan ke Konsultan MK.');
+      showToast('Mohon lengkapi semua dokumen prasyarat lampiran BAST-1 sebelum mengajukan ke Konsultan MK.', 'warning');
       return;
     }
 
@@ -298,7 +300,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
       'Pengajuan BAST-1 oleh Kontraktor',
       `Kontraktor (${updated.contractorRepresentative}) mengajukan Surat Permohonan BAST-1 No. ${updated.submissionNumber} kepada Konsultan MK.`
     );
-    alert('Pengajuan BAST-1 berhasil dikirimkan ke Konsultan Pengawas (MK) untuk proses Joint Opname Lapangan!');
+    showToast('Pengajuan BAST-1 berhasil dikirimkan ke Konsultan Pengawas (MK) untuk proses Joint Opname Lapangan!', 'success');
   };
 
   const handleStartJointInspection = () => {
@@ -315,7 +317,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
 
   const handleMKIssueRecommendation = () => {
     if (!allPunchResolved) {
-      alert('Masih terdapat temuan cacat mutu (Punch List) yang belum diperbaiki oleh Kontraktor.');
+      showToast('Masih terdapat temuan cacat mutu (Punch List) yang belum diperbaiki oleh Kontraktor.', 'warning');
       return;
     }
 
@@ -340,7 +342,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
       'Penerbitan Rekomendasi Teknis PHO oleh MK',
       `Konsultan Pengawas MK menerbitkan rekomendasi kelayakan teknis BAST-1 No. ${recNo} kepada Owner.`
     );
-    alert('Surat Rekomendasi Teknis Kelayakan PHO berhasil diterbitkan oleh Konsultan MK dan diteruskan ke Owner!');
+    showToast('Surat Rekomendasi Teknis Kelayakan PHO berhasil diterbitkan oleh Konsultan MK dan diteruskan ke Owner!', 'success');
   };
 
   const handleOwnerApprove = () => {
@@ -363,7 +365,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
       'Persetujuan BAST-1 oleh Owner',
       `Pemberi Tugas / Owner (${updated.ownerApprovedBy}) menyetujui pengesahan BAST-1 dan penetapan masa retensi 5%.`
     );
-    alert('BAST-1 telah disetujui Owner. Langkah terakhir adalah pengesahan tripartit resmi.');
+    showToast('BAST-1 telah disetujui Owner. Langkah terakhir adalah pengesahan tripartit resmi.', 'success');
   };
 
   const handleFinalizeTripartiteBAST = () => {
@@ -404,7 +406,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
       'Pengesahan Resmi BAST-1 Tripartit',
       `BAST-1 No. ${updated.bastNumber} disahkan resmi oleh Kontraktor, Konsultan MK, dan Owner. Masa Pemeliharaan 180 hari aktif.`
     );
-    alert('Selamat! Berita Acara Serah Terima Pertama (BAST-1) telah resmi disahkan oleh ketiga pihak.');
+    showToast('Selamat! Berita Acara Serah Terima Pertama (BAST-1) telah resmi disahkan oleh ketiga pihak.', 'success');
   };
 
   // Toggle attachment completed
@@ -421,7 +423,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
   // Toggle attachment verified by MK
   const handleToggleAttachmentMK = (id: string) => {
     if (!isMK && !isOwner) {
-      alert('Hanya Konsultan MK atau Owner yang berhak memverifikasi kelayakan dokumen teknis.');
+      showToast('Hanya Konsultan MK atau Owner yang berhak memverifikasi kelayakan dokumen teknis.', 'warning');
       return;
     }
     const updated = submission.attachments.map((att) => {
@@ -453,7 +455,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
   // Toggle punch list verified by MK
   const handleTogglePunchMK = (id: string) => {
     if (!isMK && !isOwner) {
-      alert('Hanya Konsultan Pengawas MK yang dapat memvalidasi perbaikan Punch List.');
+      showToast('Hanya Konsultan Pengawas MK yang dapat memvalidasi perbaikan Punch List.', 'warning');
       return;
     }
     const updated = submission.punchList.map((p) => {
@@ -1837,10 +1839,14 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
                 <span className="text-[10px] font-bold text-slate-900 block">
                   {project.contractorProfile?.companyName || project.contractor || 'PT. BUMI KARYA SARANAMAS'}
                 </span>
-                <div className="h-24 flex items-center justify-center border border-slate-200 rounded-lg bg-slate-50 p-2">
-                  <span className="text-[10px] font-mono font-bold text-blue-900">
-                    [ TANDA TANGAN DIGITAL KONTRAKTOR ]
-                  </span>
+                <div className="py-2 flex items-center justify-center border border-slate-200 rounded-lg bg-slate-50">
+                  <QRSignature
+                    role="Kontraktor Pelaksana"
+                    name={submission.contractorRepresentative || project.contractorProfile?.management?.siteManager || project.siteManager || 'EKO YULIANTO'}
+                    docRef={submission.submissionNumber || project.contractNumber}
+                    signedAt={submission.targetHandoverDate}
+                    size={64}
+                  />
                 </div>
                 <span className="font-bold text-slate-900 block underline">
                   {submission.contractorRepresentative || project.contractorProfile?.management?.siteManager || project.siteManager || 'EKO YULIANTO'}

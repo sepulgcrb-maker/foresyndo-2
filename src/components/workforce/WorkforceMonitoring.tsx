@@ -1,5 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { WorkerItem, WorkItem, WorkerAllocation, UserRole, RolePermissions, DailyAttendance } from '../../types';
+import { WorkerItem, WorkItem, WorkerAllocation, UserRole, RolePermissions, DailyAttendance, ProjectInfo } from '../../types';
+import { INITIAL_PROJECT_INFO } from '../../data/initialData';
+import { generateWorkforcePDF } from '../../utils/exportEngine';
+import { showToast } from '../common/AppDialogHost';
 import {
   Users,
   Plus,
@@ -53,6 +56,7 @@ interface WorkforceMonitoringProps {
   workers: WorkerItem[];
   workItems?: WorkItem[];
   allocations?: WorkerAllocation[];
+  project?: ProjectInfo;
   userRole: UserRole;
   permissions?: RolePermissions;
   onAddWorker: (w: Omit<WorkerItem, 'id'>) => void;
@@ -65,6 +69,7 @@ export const WorkforceMonitoring: React.FC<WorkforceMonitoringProps> = ({
   workers,
   workItems = [],
   allocations = [],
+  project,
   userRole,
   permissions,
   onAddWorker,
@@ -786,8 +791,20 @@ export const WorkforceMonitoring: React.FC<WorkforceMonitoringProps> = ({
             </span>
           </button>
 
-          {/* Quick QR Attendance Action Group */}
+          {/* Quick QR Attendance & PDF Export Action Group */}
           <div className="flex items-center gap-1.5 pl-1 sm:border-l border-slate-200 dark:border-slate-700/80">
+            <button
+              type="button"
+              onClick={() => {
+                generateWorkforcePDF(project || INITIAL_PROJECT_INFO, workers, allocations);
+                showToast('Laporan Tenaga Kerja & Heatmap PDF bertanda tangan QR berhasil diunduh.', 'success');
+              }}
+              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer shrink-0"
+              title="Unduh laporan roster, alokasi, produktivitas & heatmap tenaga kerja berformat PDF dengan barcode QR"
+            >
+              <Download className="w-4 h-4" />
+              <span>Unduh PDF</span>
+            </button>
             <button
               type="button"
               onClick={() => setIsQRScannerOpen(true)}

@@ -45,21 +45,21 @@ export const RKS_META_INFO: RKSMetaInfo = {
       name: 'HASANUDIN',
       organization: 'PT. FORESYNDO GLOBAL INDONESIA',
       signed: true,
-      date: '2026-08-31',
+      date: '2026-12-22',
     },
     {
       role: 'Konsultan MK / Pengawas',
       name: 'Ir. SAEPUL ANWAR, MT',
       organization: 'PT. Bina Rekayasa Konsultan',
       signed: true,
-      date: '2026-08-31',
+      date: '2026-12-22',
     },
     {
       role: 'Kontraktor Pelaksana',
       name: 'Ir. SUHADI',
       organization: 'PT. BUMI KARYA SARANAMAS',
       signed: true,
-      date: '2026-08-31',
+      date: '2026-12-22',
     },
   ],
 };
@@ -77,7 +77,7 @@ export const OFFICIAL_RKS_CHAPTERS: RKSChapter[] = [
         title: 'Penjelasan Umum & Hierarki Dokumen Proyek',
         standards: ['UU No. 2 Tahun 2017 tentang Jasa Konstruksi', 'Perlem LKPP No. 12 Tahun 2021'],
         content:
-          'Pekerjaan yang tercakup dalam dokumen ini adalah Pembangunan Gedung PT. FORESYNDO GLOBAL INDONESIA (FORESYNDO 2) 14 Sektor. Apabila terdapat pertentangan klausul antara dokumen lelang dan pelaksanaan, maka berlaku hierarki hukum berikut: (1) Surat Perjanjian Kontrak Utama & Addendum, (2) Surat Perintah Kerja (SPK), (3) Rencana Kerja dan Syarat-Syarat (RKS), (4) Gambar Kerja Terlaksana (DED/Approved Shop Drawing), (5) Rencana Anggaran Biaya (RAB resmi).',
+          'Pekerjaan yang tercakup dalam dokumen ini adalah Pembangunan Gedung PT. FORESYNDO GLOBAL INDONESIA (FORESYNDO 2) 11 Sektor. Apabila terdapat pertentangan klausul antara dokumen lelang dan pelaksanaan, maka berlaku hierarki hukum berikut: (1) Surat Perjanjian Kontrak Utama & Addendum, (2) Surat Perintah Kerja (SPK), (3) Rencana Kerja dan Syarat-Syarat (RKS), (4) Gambar Kerja Terlaksana (DED/Approved Shop Drawing), (5) Rencana Anggaran Biaya (RAB resmi).',
         subClauses: [
           {
             code: '1.1.a',

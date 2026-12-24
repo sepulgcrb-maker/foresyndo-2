@@ -86,8 +86,10 @@ import { SyncAlertBanner } from './components/common/SyncAlertBanner';
 import { OfflineStatusBanner } from './components/common/OfflineStatusBanner';
 import { SyncStatusModal } from './components/common/SyncStatusModal';
 import { ProjectQRCodeModal } from './components/common/ProjectQRCodeModal';
+import { QRVerificationModal } from './components/common/QRVerificationModal';
 import { OfficialRKSViewer } from './components/documents/OfficialRKSViewer';
 import { LoginPage } from './components/auth/LoginPage';
+import { AppDialogHost, confirmAction } from './components/common/AppDialogHost';
 
 import { generatePDFReport } from './utils/exportEngine';
 
@@ -356,6 +358,11 @@ export default function App() {
   const [
     isQrModalOpen,
     setIsQrModalOpen,
+  ] = useState(false);
+
+  const [
+    isQrVerifierOpen,
+    setIsQrVerifierOpen,
   ] = useState(false);
 
   const [
@@ -3005,11 +3012,15 @@ export default function App() {
 
   const handleResetProject =
     async () => {
-      if (
-        !window.confirm(
-          'Apakah Anda yakin ingin mereset data proyek ke status BELUM MULAI (Progress 0%)? Data Supabase akan ikut diperbarui.'
-        )
-      ) {
+      const confirmed = await confirmAction(
+        'Apakah Anda yakin ingin mereset data proyek ke status BELUM MULAI (Progress 0%)? Data Supabase akan ikut diperbarui.',
+        {
+          title: 'Reset Data Proyek',
+          confirmLabel: 'Ya, Reset Proyek',
+          danger: true,
+        }
+      );
+      if (!confirmed) {
         return;
       }
 
@@ -3395,6 +3406,11 @@ export default function App() {
             true
           )
         }
+        onOpenQrVerifier={() =>
+          setIsQrVerifierOpen(
+            true
+          )
+        }
         onOpenRksModal={() =>
           setIsRKSModalOpen(
             true
@@ -3730,6 +3746,9 @@ export default function App() {
                   dailyLogs={
                     dailyLogs
                   }
+                  project={
+                    project
+                  }
                   userRole={
                     currentRole
                   }
@@ -3844,6 +3863,9 @@ export default function App() {
                   workItems={
                     workItems
                   }
+                  project={
+                    project
+                  }
                   userRole={
                     currentRole
                   }
@@ -3874,6 +3896,9 @@ export default function App() {
                   allocations={
                     allocations
                   }
+                  project={
+                    project
+                  }
                   userRole={
                     currentRole
                   }
@@ -3900,6 +3925,9 @@ export default function App() {
                 <EquipmentMonitoring
                   equipments={
                     equipments
+                  }
+                  project={
+                    project
                   }
                   userRole={
                     currentRole
@@ -4345,6 +4373,20 @@ export default function App() {
         }
       />
 
+      <QRVerificationModal
+        isOpen={
+          isQrVerifierOpen
+        }
+        onClose={() =>
+          setIsQrVerifierOpen(
+            false
+          )
+        }
+        project={
+          project
+        }
+      />
+
       {/* ========================================================
           BUKU RKS RESMI & SPESIFIKASI TEKNIS
       ======================================================== */}
@@ -4367,6 +4409,7 @@ export default function App() {
           }
         />
       )}
+      <AppDialogHost />
     </div>
   );
 }

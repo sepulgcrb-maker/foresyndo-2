@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { DailyLog, UserRole, WeatherCondition, RolePermissions } from '../../types';
+import { DailyLog, UserRole, WeatherCondition, RolePermissions, ProjectInfo } from '../../types';
 import {
   ClipboardList,
   Plus,
@@ -19,13 +19,18 @@ import {
   Image as ImageIcon,
   CheckCircle2,
   Sparkles,
+  Download,
 } from 'lucide-react';
 import { ProgressCameraModal } from './ProgressCameraModal';
 import { PhotoPreviewModal } from './PhotoPreviewModal';
 import { SafeImage } from '../common/SafeImage';
+import { INITIAL_PROJECT_INFO } from '../../data/initialData';
+import { generateDailyLogsPDF } from '../../utils/exportEngine';
+import { showToast } from '../common/AppDialogHost';
 
 interface DailyMonitoringProps {
   dailyLogs: DailyLog[];
+  project?: ProjectInfo;
   userRole: UserRole;
   permissions?: RolePermissions;
   activeUserName?: string;
@@ -34,6 +39,7 @@ interface DailyMonitoringProps {
 
 export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
   dailyLogs,
+  project,
   userRole,
   permissions,
   activeUserName,
@@ -249,24 +255,37 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
           </p>
         </div>
 
-        {canInput && (
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <button
-              onClick={handleQuickCamera}
-              className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 border border-slate-700 shadow-md transition-all shrink-0 cursor-pointer"
-              title="Buka kamera langsung untuk foto progress fisik dan buat laporan harian"
-            >
-              <Camera className="w-4 h-4 text-orange-400" /> Foto Progres (Kamera)
-            </button>
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <button
+            onClick={() => {
+              generateDailyLogsPDF(project || INITIAL_PROJECT_INFO, dailyLogs);
+              showToast('Laporan Monitoring Harian PDF bertanda tangan QR berhasil diunduh.', 'success');
+            }}
+            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all shrink-0 cursor-pointer"
+            title="Unduh rekap laporan monitoring harian berformat PDF lengkap dengan barcode QR"
+          >
+            <Download className="w-4 h-4" /> Unduh PDF
+          </button>
 
-            <button
-              onClick={handleOpenModal}
-              className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" /> Input Laporan Harian
-            </button>
-          </div>
-        )}
+          {canInput && (
+            <>
+              <button
+                onClick={handleQuickCamera}
+                className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 border border-slate-700 shadow-md transition-all shrink-0 cursor-pointer"
+                title="Buka kamera langsung untuk foto progress fisik dan buat laporan harian"
+              >
+                <Camera className="w-4 h-4 text-orange-400" /> Foto Progres (Kamera)
+              </button>
+
+              <button
+                onClick={handleOpenModal}
+                className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Input Laporan Harian
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Daily Logs List */}

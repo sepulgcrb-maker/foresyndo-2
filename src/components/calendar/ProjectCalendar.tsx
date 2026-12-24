@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   CalendarEvent,
   CalendarEventType,
@@ -51,8 +51,11 @@ import {
   ListFilter,
   ArrowUpRight,
   Sparkles,
+  Download,
+  ChevronDown,
 } from 'lucide-react';
 import { formatIDR } from '../../utils/calculations';
+import { generateProjectCalendarPDF } from '../../utils/exportEngine';
 
 interface ProjectCalendarProps {
   project: ProjectInfo;
@@ -109,9 +112,24 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Modals
+  // Modals & PDF Export Menu
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedEventDetail, setSelectedEventDetail] = useState<CalendarEvent | null>(null);
+  const [isPdfMenuOpen, setIsPdfMenuOpen] = useState(false);
+  const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
+  const pdfMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (pdfMenuRef.current && !pdfMenuRef.current.contains(event.target as Node)) {
+        setIsPdfMenuOpen(false);
+      }
+    };
+    if (isPdfMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isPdfMenuOpen]);
 
   // New Event Form State
   const [newEvent, setNewEvent] = useState<Omit<CalendarEvent, 'id'>>({
@@ -301,6 +319,27 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
     });
   };
 
+  const handleDownloadPDF = (scope: 'month' | 'full') => {
+    const filterParts: string[] = [];
+    if (selectedTypeFilter !== 'ALL') filterParts.push(`Kategori: ${selectedTypeFilter}`);
+    if (selectedStatusFilter !== 'ALL') filterParts.push(`Status: ${selectedStatusFilter}`);
+    if (searchQuery.trim()) filterParts.push(`Cari: "${searchQuery.trim()}"`);
+
+    generateProjectCalendarPDF(project, filteredEvents, {
+      scope,
+      activeMonthDate: currentMonthDate,
+      filterSummary: filterParts.length > 0 ? filterParts.join(' | ') : undefined,
+    });
+
+    setIsPdfMenuOpen(false);
+    setPdfFeedback(
+      scope === 'month'
+        ? `PDF Kalender ${format(currentMonthDate, 'MMMM yyyy', { locale: localeID })} diunduh`
+        : 'PDF Kalender Lengkap Proyek diunduh'
+    );
+    window.setTimeout(() => setPdfFeedback(null), 3500);
+  };
+
   // Type styling badge helper
   const getTypeBadge = (type: CalendarEventType) => {
     switch (type) {
@@ -388,6 +427,50 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
             </button>
           </div>
 
+          {/* Unduh PDF Dropdown */}
+          <div className="relative" ref={pdfMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsPdfMenuOpen((prev) => !prev)}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 border border-slate-700 shadow-md shrink-0 cursor-pointer transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Unduh PDF
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isPdfMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {isPdfMenuOpen && (
+              <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-40 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPDF('month')}
+                  className="w-full px-4 py-3 text-left hover:bg-orange-50 dark:hover:bg-slate-800 transition-colors border-b border-slate-100 dark:border-slate-800 cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <CalendarIcon className="w-3.5 h-3.5 text-orange-500" />
+                    Bulan Ini ({format(currentMonthDate, 'MMMM yyyy', { locale: localeID })})
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 pl-5.5">
+                    Matriks kalender bulan aktif + agenda &amp; TTD QR
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPDF('full')}
+                  className="w-full px-4 py-3 text-left hover:bg-orange-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+                    Seluruh Periode Proyek
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 pl-5.5">
+                    Semua bulan proyek + agenda lengkap &amp; TTD QR
+                  </p>
+                </button>
+              </div>
+            )}
+          </div>
+
           {canEdit && (
             <button
               onClick={() => setIsAddModalOpen(true)}
@@ -398,6 +481,13 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
           )}
         </div>
       </div>
+
+      {pdfFeedback && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{pdfFeedback}</span>
+        </div>
+      )}
 
       {/* KPI Stat Widgets Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -552,15 +642,15 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
               </div>
             </div>
 
-            {/* Days of Week Header */}
+            {/* Days of Week Header (Monday-first matching weekStartsOn: 1) */}
             <div className="grid grid-cols-7 text-center font-bold text-[11px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              <div className="py-2 text-red-500">Min</div>
               <div className="py-2">Sen</div>
               <div className="py-2">Sel</div>
               <div className="py-2">Rab</div>
               <div className="py-2">Kam</div>
               <div className="py-2">Jum</div>
               <div className="py-2 text-amber-500">Sab</div>
+              <div className="py-2 text-red-500">Min</div>
             </div>
 
             {/* Calendar Days Matrix */}

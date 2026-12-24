@@ -9,6 +9,7 @@ import {
   PDFCustomExportOptions,
 } from '../../types';
 import { OFFICIAL_RAB_DOCUMENT } from '../../data/initialData';
+import { QRSignature } from '../common/QRSignature';
 import {
   FileSpreadsheet,
   FileText,
@@ -393,38 +394,47 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
           </table>
         </div>
 
-        {/* Signatures Block - Tripartite (Kontraktor, Pengawas MK, Owner) */}
+        {/* Signatures Block - Tripartite QR Barcode (Kontraktor, Pengawas MK, Owner) */}
         <div className="pt-8 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-6 text-xs text-slate-900">
-          <div className="text-center">
+          <div className="text-center flex flex-col items-center">
             <p className="font-bold">Dibuat Oleh,</p>
             <p className="text-slate-600 font-semibold">Kontraktor Pelaksana</p>
-            <p className="text-[10px] text-slate-500 font-medium">{project.contractor || 'PT. BUMI KARYA SARANAMAS'}</p>
-            <div className="h-14 flex items-center justify-center text-slate-400 font-normal italic text-[11px]">
-              (Tanda Tangan Digital Terverifikasi)
-            </div>
-            <p className="font-bold">( {project.siteManager || 'EKO YULIANTO'} )</p>
+            <p className="text-[10px] text-slate-500 font-medium mb-2">{project.contractor || 'PT. BUMI KARYA SARANAMAS'}</p>
+            <QRSignature
+              role="Kontraktor Pelaksana"
+              name={project.siteManager || 'EKO YULIANTO'}
+              docRef={project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}
+              size={60}
+            />
+            <p className="font-bold mt-2">( {project.siteManager || 'EKO YULIANTO'} )</p>
             <p className="text-[10px] text-slate-500 font-normal">Site Manager Pelaksana</p>
           </div>
 
-          <div className="text-center">
+          <div className="text-center flex flex-col items-center">
             <p className="font-bold">Diperiksa Oleh,</p>
             <p className="text-slate-600 font-semibold">Konsultan Pengawas (MK)</p>
-            <p className="text-[10px] text-slate-500 font-medium">PT. BENNATIN SURYA CIPTA</p>
-            <div className="h-14 flex items-center justify-center text-slate-400 font-normal italic text-[11px]">
-              (Tanda Tangan Digital Terverifikasi)
-            </div>
-            <p className="font-bold">( {project.consultantMK || 'SAEPUL ANWAR'} )</p>
+            <p className="text-[10px] text-slate-500 font-medium mb-2">PT. BENNATIN SURYA CIPTA</p>
+            <QRSignature
+              role="Konsultan MK"
+              name={project.consultantMK || 'SAEPUL ANWAR'}
+              docRef={project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}
+              size={60}
+            />
+            <p className="font-bold mt-2">( {project.consultantMK || 'SAEPUL ANWAR'} )</p>
             <p className="text-[10px] text-slate-500 font-normal">Kuasa Direktur MK</p>
           </div>
 
-          <div className="text-center">
+          <div className="text-center flex flex-col items-center">
             <p className="font-bold">Disetujui Oleh,</p>
             <p className="text-slate-600 font-semibold">Pemberi Tugas (Owner)</p>
-            <p className="text-[10px] text-slate-500 font-medium">{project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'}</p>
-            <div className="h-14 flex items-center justify-center text-slate-400 font-normal italic text-[11px]">
-              (Tanda Tangan Digital Terverifikasi)
-            </div>
-            <p className="font-bold">( {project.director || 'HASANUDIN'} )</p>
+            <p className="text-[10px] text-slate-500 font-medium mb-2">{project.owner || 'PT. FORESYNDO GLOBAL INDONESIA'}</p>
+            <QRSignature
+              role="Owner"
+              name={project.director || 'HASANUDIN'}
+              docRef={project.contractNumber || '001/SPK-KONS/FGI-BKS/XII/2026'}
+              size={60}
+            />
+            <p className="font-bold mt-2">( {project.director || 'HASANUDIN'} )</p>
             <p className="text-[10px] text-slate-500 font-normal">Direktur Utama</p>
           </div>
         </div>

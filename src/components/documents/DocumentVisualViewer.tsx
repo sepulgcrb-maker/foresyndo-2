@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ProjectDocument } from '../../types';
 import { SafeImage, ImageClarityMode } from '../common/SafeImage';
+import { QRSignature } from '../common/QRSignature';
 
 export type DrawingProfileType = 'toilet' | 'site_plant' | 'foundation' | 'rebar' | 'facade' | 'general';
 
@@ -1003,20 +1004,29 @@ export const DocumentVisualViewer: React.FC<DocumentVisualViewerProps> = ({
                   cadTheme === 'blueprint' ? 'bg-[#0f2d59]' : cadTheme === 'dark' ? 'bg-[#1e222b]' : 'bg-slate-50'
                 }`}
               >
-                <div className="border-r border-current pr-2">
-                  <div className="text-[9px] uppercase font-bold opacity-75">Pemilik Proyek (Owner):</div>
-                  <div className="font-bold">PT. FORESYNDO GLOBAL INDONESIA</div>
-                  <div className="text-[10px] opacity-80">Direktur Utama: HASANUDIN</div>
+                <div className="border-r border-current pr-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[9px] uppercase font-bold opacity-75">Pemilik Proyek (Owner):</div>
+                    <div className="font-bold">PT. FORESYNDO GLOBAL INDONESIA</div>
+                    <div className="text-[10px] opacity-80">Direktur Utama: HASANUDIN</div>
+                  </div>
+                  <QRSignature role="Owner" name="HASANUDIN" docRef={doc.documentNumber} signedAt={doc.uploadDate} size={36} compact />
                 </div>
-                <div className="border-r border-current pr-2">
-                  <div className="text-[9px] uppercase font-bold opacity-75">Konsultan Manajemen Konstruksi:</div>
-                  <div className="font-bold">PT. BENNATIN SURYA CIPTA</div>
-                  <div className="text-[10px] opacity-80">Team Leader MK: SAEPUL ANWAR</div>
+                <div className="border-r border-current pr-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[9px] uppercase font-bold opacity-75">Konsultan Manajemen Konstruksi:</div>
+                    <div className="font-bold">PT. BENNATIN SURYA CIPTA</div>
+                    <div className="text-[10px] opacity-80">Team Leader MK: SAEPUL ANWAR</div>
+                  </div>
+                  <QRSignature role="Konsultan MK" name="SAEPUL ANWAR" docRef={doc.documentNumber} signedAt={doc.uploadDate} size={36} compact />
                 </div>
-                <div className="border-r border-current pr-2">
-                  <div className="text-[9px] uppercase font-bold opacity-75">Kontraktor Pelaksana:</div>
-                  <div className="font-bold">PT. BUMI KARYA SARANAMAS</div>
-                  <div className="text-[10px] opacity-80">Site Manager: EKO YULIANTO</div>
+                <div className="border-r border-current pr-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[9px] uppercase font-bold opacity-75">Kontraktor Pelaksana:</div>
+                    <div className="font-bold">PT. BUMI KARYA SARANAMAS</div>
+                    <div className="text-[10px] opacity-80">Site Manager: EKO YULIANTO</div>
+                  </div>
+                  <QRSignature role="Kontraktor" name="EKO YULIANTO" docRef={doc.documentNumber} signedAt={doc.uploadDate} size={36} compact />
                 </div>
                 <div className="text-right flex flex-col justify-center">
                   <div className="text-[9px] uppercase font-mono font-bold text-amber-400">{doc.documentNumber}</div>
@@ -1143,10 +1153,15 @@ export const DocumentVisualViewer: React.FC<DocumentVisualViewerProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5 text-center">
                 <div className="text-[10px] uppercase font-bold text-slate-400">Pemberi Tugas (Owner)</div>
-                <div className="py-2 flex items-center justify-center">
-                  <div className="px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
-                    [TERVERIFIKASI DIGITAL]
-                  </div>
+                <div className="py-1.5 flex items-center justify-center">
+                  <QRSignature
+                    role="Pemberi Tugas (Owner)"
+                    name="HASANUDIN"
+                    docRef={doc.documentNumber || doc.fileName || doc.title}
+                    signedAt={doc.uploadDate}
+                    size={54}
+                    dark
+                  />
                 </div>
                 <div className="font-bold text-white text-xs">HASANUDIN</div>
                 <div className="text-[10px] text-slate-500">Direktur Utama PT. FORESYNDO GLOBAL INDONESIA</div>
@@ -1154,10 +1169,15 @@ export const DocumentVisualViewer: React.FC<DocumentVisualViewerProps> = ({
 
               <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5 text-center">
                 <div className="text-[10px] uppercase font-bold text-slate-400">Konsultan Pengawas (MK)</div>
-                <div className="py-2 flex items-center justify-center">
-                  <div className="px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
-                    [TERVERIFIKASI DIGITAL]
-                  </div>
+                <div className="py-1.5 flex items-center justify-center">
+                  <QRSignature
+                    role="Konsultan Pengawas (MK)"
+                    name="SAEPUL ANWAR"
+                    docRef={doc.documentNumber || doc.fileName || doc.title}
+                    signedAt={doc.uploadDate}
+                    size={54}
+                    dark
+                  />
                 </div>
                 <div className="font-bold text-white text-xs">SAEPUL ANWAR</div>
                 <div className="text-[10px] text-slate-500">Team Leader MK</div>
@@ -1165,10 +1185,15 @@ export const DocumentVisualViewer: React.FC<DocumentVisualViewerProps> = ({
 
               <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5 text-center">
                 <div className="text-[10px] uppercase font-bold text-slate-400">Kontraktor Pelaksana</div>
-                <div className="py-2 flex items-center justify-center">
-                  <div className="px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
-                    [TERVERIFIKASI DIGITAL]
-                  </div>
+                <div className="py-1.5 flex items-center justify-center">
+                  <QRSignature
+                    role="Kontraktor Pelaksana"
+                    name="EKO YULIANTO"
+                    docRef={doc.documentNumber || doc.fileName || doc.title}
+                    signedAt={doc.uploadDate}
+                    size={54}
+                    dark
+                  />
                 </div>
                 <div className="font-bold text-white text-xs">EKO YULIANTO</div>
                 <div className="text-[10px] text-slate-500">Site Manager Lapangan</div>

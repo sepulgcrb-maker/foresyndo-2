@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { MaterialItem, WorkItem, UserRole, RolePermissions } from '../../types';
+import { MaterialItem, WorkItem, UserRole, RolePermissions, ProjectInfo } from '../../types';
 import { MaterialProjectionTool } from './MaterialProjectionTool';
 import { calculateMaterialProjections } from '../../utils/materialProjection';
+import { INITIAL_PROJECT_INFO } from '../../data/initialData';
+import { generateMaterialsPDF } from '../../utils/exportEngine';
+import { showToast } from '../common/AppDialogHost';
 import {
   Boxes,
   Plus,
@@ -48,6 +51,7 @@ import { MaterialCategoryModal } from './MaterialCategoryModal';
 interface MaterialMonitoringProps {
   materials: MaterialItem[];
   workItems: WorkItem[];
+  project?: ProjectInfo;
   userRole: UserRole;
   permissions?: RolePermissions;
   onAddMaterial: (mat: Omit<MaterialItem, 'id'>) => void;
@@ -58,6 +62,7 @@ interface MaterialMonitoringProps {
 export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
   materials,
   workItems,
+  project,
   userRole,
   permissions,
   onAddMaterial,
@@ -567,7 +572,18 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            onClick={() => {
+              generateMaterialsPDF(project || INITIAL_PROJECT_INFO, materials);
+              showToast('Rekap Stok Material PDF bertanda tangan QR berhasil diunduh.', 'success');
+            }}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+            title="Unduh rekap stok dan valuasi material berformat PDF lengkap dengan barcode QR"
+          >
+            <Download className="w-4 h-4" /> Unduh PDF
+          </button>
+
           <button
             onClick={() => {
               setScannerTargetContext('inventory');

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import { showToast } from '../common/AppDialogHost';
 import { MaterialItem } from '../../types';
 import {
   Camera,
@@ -438,7 +439,7 @@ export const MaterialBarcodeScannerModal: React.FC<MaterialBarcodeScannerModalPr
       const decodedText = await html5QrCode.scanFile(file, true);
       handleDecodedCode(decodedText);
     } catch {
-      alert('Tidak dapat mendeteksi QR Code atau Barcode pada foto. Pastikan pencahayaan cukup dan gambar fokus.');
+      showToast('Tidak dapat mendeteksi QR Code atau Barcode pada foto. Pastikan pencahayaan cukup dan gambar fokus.', 'error');
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }

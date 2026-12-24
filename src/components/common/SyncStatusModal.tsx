@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { confirmAction } from './AppDialogHost';
 import {
   RefreshCw,
   CheckCircle2,
@@ -78,7 +79,12 @@ export const SyncStatusModal: React.FC<SyncStatusModalProps> = ({
   };
 
   const handleClearCache = async () => {
-    if (confirm('Bersihkan seluruh cache Service Worker (Aset Statis & API Payloads)?')) {
+    const ok = await confirmAction('Bersihkan seluruh cache Service Worker (Aset Statis & API Payloads)?', {
+      title: 'Bersihkan Cache Offline',
+      confirmLabel: 'Ya, Bersihkan',
+      danger: true,
+    });
+    if (ok) {
       await clearCache();
       setWarmingNotice('Cache berhasil dibersihkan dan diinisialisasi ulang.');
       setTimeout(() => setWarmingNotice(null), 4000);

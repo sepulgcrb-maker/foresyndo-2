@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { showToast } from '../common/AppDialogHost';
 import {
   BellRing,
   Mail,
@@ -144,7 +145,16 @@ export const AutomatedStakeholderAlerts: React.FC<AutomatedStakeholderAlertsProp
 
   const upcomingDueTerm = paymentTerms.find((t) => {
     if (t.status === 'Dibayar') return false;
-    const due = t.dueDate || (t.termNumber === 1 ? '2026-09-30' : '2026-11-15');
+    const dueFallbackMap: Record<number, string> = {
+      1: '2027-01-12',
+      2: '2027-04-05',
+      3: '2027-07-05',
+      4: '2027-10-05',
+      5: '2027-11-15',
+      6: '2028-01-05',
+      7: '2028-07-03',
+    };
+    const due = t.dueDate || dueFallbackMap[t.termNumber] || '2028-01-05';
     const diffDays = Math.ceil((new Date(due).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
     return diffDays <= 7;
   });
@@ -236,7 +246,7 @@ export const AutomatedStakeholderAlerts: React.FC<AutomatedStakeholderAlertsProp
     setLastDispatchedTime(nowStr);
     setIsPreviewModalOpen(false);
 
-    alert(`✅ Alert Otomatis Berhasil Dikirim!\n\nSubjek: ${alertSubject}\nPenerima: ${relevantRecipients.length} Stakeholder (${relevantRecipients.map((r) => r.role).join(', ')})\nNotifikasi WebPush & Email SMTP telah disimulasikan.`);
+    showToast(`Alert Otomatis Berhasil Dikirim!\nSubjek: ${alertSubject}\nPenerima: ${relevantRecipients.length} Stakeholder (${relevantRecipients.map((r) => r.role).join(', ')})`, 'success');
   };
 
   return (

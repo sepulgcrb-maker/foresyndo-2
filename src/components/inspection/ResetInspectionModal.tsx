@@ -155,7 +155,7 @@ export const ResetInspectionModal: React.FC<ResetInspectionModalProps> = ({
               <div className="flex items-center gap-2">
                 <ClipboardCheck className="w-4 h-4 text-orange-500" />
                 <span className="text-xs font-black text-slate-900 dark:text-white">
-                  Reset Checklist Inspeksi Sektor (14 Sektor)
+                  Reset Checklist Inspeksi Sektor (11 Sektor)
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -205,11 +205,11 @@ export const ResetInspectionModal: React.FC<ResetInspectionModalProps> = ({
               <div className="flex items-center gap-2">
                 <PenTool className="w-4 h-4 text-emerald-500" />
                 <span className="text-xs font-black text-slate-900 dark:text-white">
-                  Reset Tanda Tangan Digital &amp; Kanvas Tripartit
+                  Reset Tanda Tangan Barcode QR Tripartit
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Menghapus coretan kanvas tanda tangan Site Manager (Kontraktor), Pengawas MK, dan Direktur Utama (Owner), serta membatalkan status sah BAST-1.
+                Menghapus tanda tangan Barcode QR Site Manager (Kontraktor), Pengawas MK, dan Direktur Utama (Owner), serta membatalkan status sah BAST-1.
               </p>
             </div>
           </div>

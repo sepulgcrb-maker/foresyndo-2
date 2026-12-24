@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { QRSignature } from '../common/QRSignature';
 import {
   Building2,
   Phone,
@@ -38,6 +39,8 @@ import {
 } from '../../types';
 import { formatIDR } from '../../utils/calculations';
 import { SupplierPOOverdueAlert } from './SupplierPOOverdueAlert';
+import { confirmAction, showToast } from '../common/AppDialogHost';
+import { generatePurchaseOrderPDF, generatePORecapPDF } from '../../utils/exportEngine';
 
 interface SupplierManagementProps {
   suppliers: SupplierPartner[];
@@ -380,6 +383,17 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
 
           <div className="flex flex-wrap items-center gap-3">
             <button
+              onClick={() => {
+                generatePORecapPDF(project, purchaseOrders);
+                showToast('Rekap Purchase Order (PO) PDF bertanda tangan QR berhasil diunduh.', 'success');
+              }}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-emerald-600/20 cursor-pointer transition-all active:scale-95"
+              title="Unduh rekap seluruh Purchase Order (PO) berformat PDF dengan barcode QR"
+            >
+              <Download className="w-4 h-4" />
+              <span>Unduh Rekap PO (PDF)</span>
+            </button>
+            <button
               onClick={() => handleOpenCreatePO()}
               className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer transition-all active:scale-95"
             >
@@ -649,9 +663,18 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={() => {
-                      if (window.confirm(`Hapus rekanan supplier ${supplier.name}?`)) {
+                    onClick={async () => {
+                      const confirmed = await confirmAction(
+                        `Hapus rekanan supplier ${supplier.name}?`,
+                        {
+                          title: 'Hapus Rekanan Supplier',
+                          confirmLabel: 'Hapus',
+                          danger: true,
+                        }
+                      );
+                      if (confirmed) {
                         onDeleteSupplier(supplier.id);
+                        showToast(`Rekanan supplier ${supplier.name} berhasil dihapus.`, 'success');
                       }
                     }}
                     className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/30 text-slate-400 hover:text-rose-600 transition-colors"
@@ -1345,11 +1368,15 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => window.print()}
-                  className="px-3 py-1 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => {
+                    generatePurchaseOrderPDF(project, viewingPO);
+                    showToast(`Slip PO ${viewingPO.poNumber} bertanda tangan QR berhasil diunduh.`, 'success');
+                  }}
+                  className="px-3 py-1 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 cursor-pointer"
+                  title="Unduh slip Purchase Order resmi berformat PDF dengan tanda tangan QR"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Cetak / PDF</span>
+                  <span>Unduh PDF (QR)</span>
                 </button>
                 <button
                   onClick={() => setViewingPO(null)}
@@ -1434,14 +1461,28 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
 
               {/* Signatures */}
               <div className="grid grid-cols-2 gap-8 pt-6 border-t border-slate-200 dark:border-slate-800 text-center text-xs">
-                <div>
-                  <p className="text-slate-500 mb-12">Diterima &amp; Disetujui Vendor,</p>
-                  <p className="font-bold text-slate-800 dark:text-slate-200">( PIC Rekanan Supplier )</p>
+                <div className="flex flex-col items-center">
+                  <p className="text-slate-500 mb-2">Diterima &amp; Disetujui Vendor,</p>
+                  <QRSignature
+                    role="Vendor Supplier"
+                    name={viewingPO.supplierName || 'PIC Rekanan Supplier'}
+                    docRef={viewingPO.poNumber}
+                    signedAt={viewingPO.date}
+                    size={54}
+                  />
+                  <p className="font-bold text-slate-800 dark:text-slate-200 mt-1.5">( PIC Rekanan Supplier )</p>
                   <p className="text-[10px] text-slate-400">Bagian Penjualan &amp; Logistik</p>
                 </div>
-                <div>
-                  <p className="text-slate-500 mb-12">Dipesan Oleh (Kontraktor),</p>
-                  <p className="font-bold text-slate-800 dark:text-slate-200">
+                <div className="flex flex-col items-center">
+                  <p className="text-slate-500 mb-2">Dipesan Oleh (Kontraktor),</p>
+                  <QRSignature
+                    role="Site Manager Kontraktor"
+                    name={viewingPO.signedBy || project.siteManager || 'EKO YULIANTO'}
+                    docRef={viewingPO.poNumber}
+                    signedAt={viewingPO.date}
+                    size={54}
+                  />
+                  <p className="font-bold text-slate-800 dark:text-slate-200 mt-1.5">
                     ( {viewingPO.signedBy || project.siteManager || 'EKO YULIANTO'} )
                   </p>
                   <p className="text-[10px] text-slate-400">Site Manager PT. BUMI KARYA SARANAMAS</p>

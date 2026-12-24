@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { confirmAction } from './AppDialogHost';
 import {
   X,
   Database,
@@ -105,8 +106,13 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({
     }, 800);
   };
 
-  const handleDisconnect = () => {
-    if (window.confirm('Apakah Anda yakin ingin memutus koneksi Supabase lokal? Data di Supabase tidak akan terhapus.')) {
+  const handleDisconnect = async () => {
+    const ok = await confirmAction('Apakah Anda yakin ingin memutus koneksi Supabase lokal? Data di Supabase tidak akan terhapus.', {
+      title: 'Putus Koneksi Supabase',
+      confirmLabel: 'Ya, Putuskan',
+      danger: true,
+    });
+    if (ok) {
       saveSupabaseConfig('', '');
       setUrl('');
       setKey('');

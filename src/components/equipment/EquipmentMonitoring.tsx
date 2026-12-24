@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
-import { EquipmentItem, UserRole, RolePermissions } from '../../types';
-import { Truck, Plus, Wrench, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
+import { EquipmentItem, UserRole, RolePermissions, ProjectInfo } from '../../types';
+import { Truck, Plus, Wrench, CheckCircle2, AlertTriangle, Clock, Download } from 'lucide-react';
+import { INITIAL_PROJECT_INFO } from '../../data/initialData';
+import { generateEquipmentPDF } from '../../utils/exportEngine';
+import { showToast } from '../common/AppDialogHost';
 
 interface EquipmentMonitoringProps {
   equipments: EquipmentItem[];
+  project?: ProjectInfo;
   userRole: UserRole;
   permissions?: RolePermissions;
   onAddEquipment: (eq: Omit<EquipmentItem, 'id'>) => void;
@@ -11,6 +15,7 @@ interface EquipmentMonitoringProps {
 
 export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
   equipments,
+  project,
   userRole,
   permissions,
   onAddEquipment,
@@ -58,14 +63,27 @@ export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
           </p>
         </div>
 
-        {canEdit && (
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
           <button
-            onClick={() => setIsModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-orange-500/20 shrink-0"
+            onClick={() => {
+              generateEquipmentPDF(project || INITIAL_PROJECT_INFO, equipments);
+              showToast('Laporan Alat Berat & Peralatan PDF bertanda tangan QR berhasil diunduh.', 'success');
+            }}
+            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 shrink-0 cursor-pointer transition-all"
+            title="Unduh rekap alat berat, HM, operator & maintenance berformat PDF dengan barcode QR"
           >
-            <Plus className="w-4 h-4" /> Tambah Unit Alat
+            <Download className="w-4 h-4" /> Unduh PDF
           </button>
-        )}
+
+          {canEdit && (
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/20 shrink-0 cursor-pointer transition-all"
+            >
+              <Plus className="w-4 h-4" /> Tambah Unit Alat
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Grid of Equipment */}

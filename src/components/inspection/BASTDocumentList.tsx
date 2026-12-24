@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { QRSignature } from '../common/QRSignature';
 import {
   ProjectInfo,
   UserRole,
@@ -369,7 +370,7 @@ export const BASTDocumentList: React.FC<BASTDocumentListProps> = ({
                 Verifikasi Opname &amp; QC
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
-                Penerbitan BAST-1 PHO mensyaratkan checklist 14 sektor 100%, penyelesaian punch list, dan uji fungsi MEP / komisioning yang disetujui Konsultan MK.
+                Penerbitan BAST-1 PHO mensyaratkan checklist 11 sektor 100%, penyelesaian punch list, dan uji fungsi MEP / komisioning yang disetujui Konsultan MK.
               </p>
             </div>
 
@@ -1005,22 +1006,14 @@ export const BASTDocumentList: React.FC<BASTDocumentListProps> = ({
                   {/* Signature Visual Canvas / Stamp */}
                   <div className="h-32 rounded-xl bg-white border border-slate-200 flex flex-col items-center justify-center p-3 text-center shadow-inner relative overflow-hidden">
                     {selectedPreviewBAST.contractorSignature.signed ? (
-                      selectedPreviewBAST.contractorSignature.signatureData &&
-                      selectedPreviewBAST.contractorSignature.signatureData.startsWith('data:image') ? (
-                        <img
-                          src={selectedPreviewBAST.contractorSignature.signatureData}
-                          alt="Tanda Tangan Kontraktor"
-                          className="max-h-24 max-w-full object-contain"
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center text-emerald-800">
-                          <QrCode className="w-10 h-10 text-emerald-600 mb-1" />
-                          <span className="text-xs font-black text-emerald-900">VERIFIED QR SIGNATURE</span>
-                          <span className="text-[9px] text-emerald-600 font-mono">
-                            ID: KTR-{selectedPreviewBAST.submissionId.slice(-6).toUpperCase()}
-                          </span>
-                        </div>
-                      )
+                      <QRSignature
+                        role="Kontraktor Pelaksana"
+                        name={selectedPreviewBAST.contractorSignature.name || project.siteManager || 'EKO YULIANTO'}
+                        docRef={selectedPreviewBAST.submissionNumber || selectedPreviewBAST.submissionId}
+                        signedAt={selectedPreviewBAST.contractorSignature.signedAt}
+                        size={72}
+                        badgeLabel="TTD QR Kontraktor Sah"
+                      />
                     ) : (
                       <div className="flex flex-col items-center justify-center text-slate-400">
                         <XCircle className="w-8 h-8 text-rose-400 mb-1" />
@@ -1081,22 +1074,14 @@ export const BASTDocumentList: React.FC<BASTDocumentListProps> = ({
                   {/* Signature Visual Canvas / Stamp */}
                   <div className="h-32 rounded-xl bg-white border border-slate-200 flex flex-col items-center justify-center p-3 text-center shadow-inner relative overflow-hidden">
                     {selectedPreviewBAST.mkSignature.signed ? (
-                      selectedPreviewBAST.mkSignature.signatureData &&
-                      selectedPreviewBAST.mkSignature.signatureData.startsWith('data:image') ? (
-                        <img
-                          src={selectedPreviewBAST.mkSignature.signatureData}
-                          alt="Tanda Tangan Konsultan MK"
-                          className="max-h-24 max-w-full object-contain"
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center text-blue-800">
-                          <QrCode className="w-10 h-10 text-blue-600 mb-1" />
-                          <span className="text-xs font-black text-blue-900">VERIFIED MK SIGNATURE</span>
-                          <span className="text-[9px] text-blue-600 font-mono">
-                            ID: MK-{selectedPreviewBAST.submissionId.slice(-6).toUpperCase()}
-                          </span>
-                        </div>
-                      )
+                      <QRSignature
+                        role="Konsultan Pengawas MK"
+                        name={selectedPreviewBAST.mkSignature.name || project.consultantMK || 'SAEPUL ANWAR'}
+                        docRef={selectedPreviewBAST.submissionNumber || selectedPreviewBAST.submissionId}
+                        signedAt={selectedPreviewBAST.mkSignature.signedAt}
+                        size={72}
+                        badgeLabel="TTD QR MK Sah"
+                      />
                     ) : (
                       <div className="flex flex-col items-center justify-center text-slate-400">
                         <XCircle className="w-8 h-8 text-rose-400 mb-1" />

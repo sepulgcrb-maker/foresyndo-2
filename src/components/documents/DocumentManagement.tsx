@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { QRSignature } from '../common/QRSignature';
+import { showToast } from '../common/AppDialogHost';
 import {
   Files,
   FileText,
@@ -487,7 +489,7 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
   const handleSubmitUpload = (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadForm.title.trim() || !uploadForm.documentNumber.trim()) {
-      alert('Mohon lengkapi Judul dan Nomor Dokumen.');
+      showToast('Mohon lengkapi Judul dan Nomor Dokumen.', 'warning');
       return;
     }
 
@@ -555,7 +557,7 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
   }) => {
     if (!selectedDocForReview) return;
     if (!reviewData.comment.trim()) {
-      alert('Mohon tuliskan catatan review teknis.');
+      showToast('Mohon tuliskan catatan review teknis.', 'warning');
       return;
     }
 
@@ -630,7 +632,7 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
       onAddAuditLog?.('Unduh Dokumen PDF Resmi', `Mengunduh arsip PDF resmi ${doc.documentNumber} (${doc.title})`);
     } catch (err) {
       console.warn('Gagal generate PDF notice:', err);
-      alert('Gagal menghasilkan dokumen PDF. Silakan periksa kembali.');
+      showToast('Gagal menghasilkan dokumen PDF. Silakan periksa kembali.', 'error');
     }
   };
 
@@ -1414,37 +1416,46 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {/* Owner Box */}
-                    <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-center">
+                    <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2 text-center flex flex-col items-center">
                       <div className="text-[10px] uppercase font-bold text-slate-400">Pemberi Tugas (Owner)</div>
-                      <div className="py-2 flex items-center justify-center">
-                        <div className="px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
-                          [TERVERIFIKASI DIGITAL]
-                        </div>
-                      </div>
+                      <QRSignature
+                        role="Owner"
+                        name={project?.director || 'HASANUDIN'}
+                        docRef={selectedDocForPreview.documentNumber || project?.contractNumber}
+                        signedAt={selectedDocForPreview.uploadDate}
+                        size={56}
+                        dark
+                      />
                       <div className="font-bold text-white text-xs">{project?.director || 'HASANUDIN'}</div>
                       <div className="text-[10px] text-slate-500">Direktur Utama PT. FORESYNDO GLOBAL INDONESIA</div>
                     </div>
 
                     {/* Konsultan MK Box */}
-                    <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-center">
+                    <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2 text-center flex flex-col items-center">
                       <div className="text-[10px] uppercase font-bold text-slate-400">Konsultan Pengawas (MK)</div>
-                      <div className="py-2 flex items-center justify-center">
-                        <div className="px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
-                          [TERVERIFIKASI DIGITAL]
-                        </div>
-                      </div>
+                      <QRSignature
+                        role="Konsultan MK"
+                        name={project?.consultantMK || 'SAEPUL ANWAR'}
+                        docRef={selectedDocForPreview.documentNumber || project?.contractNumber}
+                        signedAt={selectedDocForPreview.uploadDate}
+                        size={56}
+                        dark
+                      />
                       <div className="font-bold text-white text-xs">{project?.consultantMK || 'SAEPUL ANWAR'}</div>
                       <div className="text-[10px] text-slate-500">Kuasa Direktur PT. BENNATIN SURYA CIPTA</div>
                     </div>
 
                     {/* Kontraktor Box */}
-                    <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-center">
+                    <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2 text-center flex flex-col items-center">
                       <div className="text-[10px] uppercase font-bold text-slate-400">Kontraktor Pelaksana</div>
-                      <div className="py-2 flex items-center justify-center">
-                        <div className="px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
-                          [TERVERIFIKASI DIGITAL]
-                        </div>
-                      </div>
+                      <QRSignature
+                        role="Kontraktor"
+                        name={project?.siteManager || 'EKO YULIANTO'}
+                        docRef={selectedDocForPreview.documentNumber || project?.contractNumber}
+                        signedAt={selectedDocForPreview.uploadDate}
+                        size={56}
+                        dark
+                      />
                       <div className="font-bold text-white text-xs">{project?.siteManager || 'EKO YULIANTO'}</div>
                       <div className="text-[10px] text-slate-500">PT. BUMI KARYA SARANAMAS</div>
                     </div>

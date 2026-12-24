@@ -1,4 +1,7 @@
 import React, { useState, useMemo } from 'react';
+import { QRSignature } from '../common/QRSignature';
+import { confirmAction, showToast } from '../common/AppDialogHost';
+import { generateContractorFinancePDF } from '../../utils/exportEngine';
 import {
   Wallet,
   ArrowDownLeft,
@@ -207,6 +210,17 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={() => {
+                generateContractorFinancePDF(project, transactions);
+                showToast('Laporan Arus Kas Kontraktor PDF bertanda tangan QR berhasil diunduh.', 'success');
+              }}
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-blue-600/20 cursor-pointer transition-all active:scale-95"
+              title="Unduh laporan arus kas & keuangan kontraktor berformat PDF dengan barcode QR"
+            >
+              <Download className="w-4 h-4" />
+              <span>Unduh PDF (QR)</span>
+            </button>
             <button
               onClick={() => {
                 setTrxType('Pengeluaran');
@@ -458,8 +472,13 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                           <Receipt className="w-3.5 h-3.5" />
                         </button>
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Hapus transaksi ${trx.transactionNumber}?`)) {
+                          onClick={async () => {
+                            const ok = await confirmAction(`Hapus transaksi ${trx.transactionNumber}?`, {
+                              title: 'Hapus Transaksi',
+                              confirmLabel: 'Ya, Hapus',
+                              danger: true,
+                            });
+                            if (ok) {
                               onDeleteTransaction(trx.id);
                             }
                           }}
@@ -879,13 +898,27 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
 
               {/* Signatures */}
               <div className="grid grid-cols-2 gap-6 pt-4 border-t text-center">
-                <div>
-                  <p className="text-slate-400 mb-10">Penerima / Penyetor,</p>
-                  <p className="font-bold">( {viewingReceipt.recipientOrPayer} )</p>
+                <div className="flex flex-col items-center">
+                  <p className="text-slate-400 mb-2">Penerima / Penyetor,</p>
+                  <QRSignature
+                    role="Penerima/Penyetor"
+                    name={viewingReceipt.recipientOrPayer || '-'}
+                    docRef={viewingReceipt.transactionNumber}
+                    signedAt={viewingReceipt.date}
+                    size={54}
+                  />
+                  <p className="font-bold mt-1.5">( {viewingReceipt.recipientOrPayer} )</p>
                 </div>
-                <div>
-                  <p className="text-slate-400 mb-10">Disetujui Site Manager,</p>
-                  <p className="font-bold">( {viewingReceipt.approvedBy || project.siteManager || 'EKO YULIANTO'} )</p>
+                <div className="flex flex-col items-center">
+                  <p className="text-slate-400 mb-2">Disetujui Site Manager,</p>
+                  <QRSignature
+                    role="Site Manager Kontraktor"
+                    name={viewingReceipt.approvedBy || project.siteManager || 'EKO YULIANTO'}
+                    docRef={viewingReceipt.transactionNumber}
+                    signedAt={viewingReceipt.date}
+                    size={54}
+                  />
+                  <p className="font-bold mt-1.5">( {viewingReceipt.approvedBy || project.siteManager || 'EKO YULIANTO'} )</p>
                   <p className="text-[10px] text-slate-500">Site Manager Pelaksana</p>
                 </div>
               </div>

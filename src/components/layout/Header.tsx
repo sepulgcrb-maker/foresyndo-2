@@ -48,6 +48,7 @@ interface HeaderProps {
   syncStatus?: SyncStatusResult;
   onOpenSyncModal?: () => void;
   onOpenQrModal?: () => void;
+  onOpenQrVerifier?: () => void;
   onOpenRksModal?: () => void;
 }
 
@@ -70,6 +71,7 @@ export const Header: React.FC<HeaderProps> = ({
   syncStatus,
   onOpenSyncModal,
   onOpenQrModal,
+  onOpenQrVerifier,
   onOpenRksModal,
 }) => {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -205,6 +207,22 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <QrCode className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span className="hidden sm:inline">QR Proyek</span>
+            </button>
+          )}
+
+          {/* Verifikasi Keaslian Tanda Tangan QR Dokumen PDF */}
+          {onOpenQrVerifier && (
+            <button
+              onClick={onOpenQrVerifier}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer border ${
+                darkMode
+                  ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40'
+                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/90 shadow-xs'
+              }`}
+              title="Verifikasi Keaslian Barcode QR pada PDF & Dokumen Proyek"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="hidden sm:inline">Cek QR</span>
             </button>
           )}
 
