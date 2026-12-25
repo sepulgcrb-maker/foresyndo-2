@@ -40,6 +40,30 @@ const LEGACY_CONTRACT_VALUES = new Set([14461760981, 14406200000]);
 const LEGACY_TERMIN_25_VALUES = new Set([3615440245, 3601550000]);
 const LEGACY_RETENTION_5_VALUES = new Set([723088049, 720310000]);
 
+let cloudBridgeAvailable: boolean | null = null;
+
+async function safeFetchBridgeJson(
+  url: string,
+  init?: RequestInit
+): Promise<{ ok: boolean; status: number; data: any | null }> {
+  if (typeof window === 'undefined' || cloudBridgeAvailable === false) {
+    return { ok: false, status: 0, data: null };
+  }
+  const resp = await fetch(url, init);
+  const contentType = resp.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    // Static hosting / SPA fallback returned HTML (e.g., <!doctype html>) instead of JSON API
+    cloudBridgeAvailable = false;
+    return { ok: false, status: resp.status, data: null };
+  }
+  if (!resp.ok) {
+    return { ok: false, status: resp.status, data: null };
+  }
+  const data = await resp.json();
+  cloudBridgeAvailable = true;
+  return { ok: true, status: resp.status, data };
+}
+
 function isLegacyContractorName(name?: string | null): boolean {
   if (!name) return true;
   const lower = name.toLowerCase();
@@ -1374,16 +1398,15 @@ export async function pushAllDataToSupabase(
         snapshotError?.message || snapshotError
       );
       try {
-        const proxyRes = await fetch('/api/project/snapshot', {
+        const proxyRes = await safeFetchBridgeJson('/api/project/snapshot', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({ payload }),
         });
-        if (proxyRes.ok) {
-          const proxyData = await proxyRes.json();
-          if (proxyData.success) {
+        if (proxyRes.ok && proxyRes.data) {
+          if (proxyRes.data.success) {
             console.log(
               'Snapshot project_snapshots berhasil disimpan ke Supabase Cloud via server proxy fallback.'
             );
@@ -1396,10 +1419,10 @@ export async function pushAllDataToSupabase(
             };
           } else {
             snapshotError = new Error(
-              proxyData.message || 'Gagal menyimpan snapshot via server proxy.'
+              proxyRes.data.message || 'Gagal menyimpan snapshot via server proxy.'
             );
           }
-        } else {
+        } else if (proxyRes.status !== 0 && cloudBridgeAvailable !== false) {
           snapshotError = new Error(
             `Server proxy mengembalikan status ${proxyRes.status}`
           );
@@ -1795,22 +1818,19 @@ export async function pushAllDataToSupabase(
     // Fallback: If client direct fetch fails (e.g. CORS or adblocker), sync via server cloud bridge
     try {
       if (typeof window !== 'undefined') {
-        const resp = await fetch('/api/project/snapshot', {
+        const resp = await safeFetchBridgeJson('/api/project/snapshot', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ payload }),
         });
-        if (resp.ok) {
-          const resJson = await resp.json();
-          if (resJson.success) {
-            console.log('[SUPABASE] Saved project data via server cloud bridge');
-            return {
-              success: true,
-              message: 'Data berhasil disinkronkan ke Supabase Cloud melalui server bridge.',
-              syncedAt: timeStr,
-              counts,
-            };
-          }
+        if (resp.ok && resp.data?.success) {
+          console.log('[SUPABASE] Saved project data via server cloud bridge');
+          return {
+            success: true,
+            message: 'Data berhasil disinkronkan ke Supabase Cloud melalui server bridge.',
+            syncedAt: timeStr,
+            counts,
+          };
         }
       }
     } catch (bridgeErr) {
@@ -1859,20 +1879,17 @@ export async function pullAllDataFromSupabase(
 
   // 0. Primary Resilient Cloud Bridge:
   // Server-side bridge connects directly to Supabase Cloud, bypassing browser CORS / adblocker / sandbox issues
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && cloudBridgeAvailable !== false) {
     try {
-      const resp = await fetch('/api/project/snapshot');
-      if (resp.ok) {
-        const json = await resp.json();
-        if (json.success && json.data) {
-          console.log(
-            `[SUPABASE] Berhasil memuat data proyek via cloud bridge (sumber: ${json.source || 'supabase'})`
-          );
-          return json.data as ProjectSyncPayload;
-        }
+      const resp = await safeFetchBridgeJson('/api/project/snapshot');
+      if (resp.ok && resp.data?.success && resp.data?.data) {
+        console.log(
+          `[SUPABASE] Berhasil memuat data proyek via cloud bridge (sumber: ${resp.data.source || 'supabase'})`
+        );
+        return normalizeLegacyPayload(resp.data.data as ProjectSyncPayload);
       }
-    } catch (bridgeErr) {
-      console.warn('[SUPABASE] Notice: Server cloud bridge fetch attempt:', bridgeErr);
+    } catch {
+      // Fall back silently to direct Supabase client query below
     }
   }
 
@@ -2282,14 +2299,11 @@ export async function pullAllDataFromSupabase(
 
     // Resilient fallback: Try fetching from /api/project/snapshot (which queries Supabase Cloud from the server)
     try {
-      if (typeof window !== 'undefined') {
-        const resp = await fetch('/api/project/snapshot');
-        if (resp.ok) {
-          const json = await resp.json();
-          if (json.success && json.data) {
-            console.log('[SUPABASE] Successfully pulled project snapshot via server cloud bridge (source:', json.source, ')');
-            return normalizeLegacyPayload(json.data as ProjectSyncPayload);
-          }
+      if (typeof window !== 'undefined' && cloudBridgeAvailable !== false) {
+        const resp = await safeFetchBridgeJson('/api/project/snapshot');
+        if (resp.ok && resp.data?.success && resp.data?.data) {
+          console.log('[SUPABASE] Successfully pulled project snapshot via server cloud bridge (source:', resp.data.source, ')');
+          return normalizeLegacyPayload(resp.data.data as ProjectSyncPayload);
         }
       }
     } catch (fallbackErr) {

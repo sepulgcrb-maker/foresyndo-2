@@ -58,6 +58,11 @@ export const WeatherWidget: React.FC = () => {
       setLoading(true);
       setError(null);
       const res = await fetch('/api/weather');
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.toLowerCase().includes('application/json')) {
+        setError('Layanan cuaca server sedang tidak tersedia.');
+        return;
+      }
       const json = await res.json();
 
       if (json.success && json.data) {
