@@ -203,7 +203,7 @@ export const TimeScheduleTable: React.FC<TimeScheduleTableProps> = ({
       category: 'Finishing',
       name: '',
       startDate: project?.startDate || '2027-01-05',
-      endDate: project?.targetEndDate || '2027-02-05',
+      endDate: project?.targetEndDate || '2028-01-05',
       durationDays: 31,
       bobotPercent: 2.0,
       targetProgressPercent: 0,
@@ -255,7 +255,10 @@ export const TimeScheduleTable: React.FC<TimeScheduleTableProps> = ({
             <h2 className="text-lg font-black text-slate-900 dark:text-white">Time Schedule Proyek (Microsoft Project Style)</h2>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Manajemen rincian bobot, tenggat waktu, dan persentase progress fisik realisasi
+            Manajemen rincian bobot, tenggat waktu, dan persentase progress fisik realisasi &bull; Periode:{' '}
+            <strong className="text-slate-700 dark:text-slate-200">
+              {project?.startDate || '2027-01-05'} s/d {project?.targetEndDate || '2028-01-05'}
+            </strong>
           </p>
         </div>
 

@@ -32,9 +32,20 @@ export const SCurveChart: React.FC<SCurveChartProps> = ({
   const [activeTableTab, setActiveTableTab] = useState<'all' | 'delayed'>('all');
 
   const rawData = useMemo(
-    () => generateSCurveData(workItems, project?.startDate),
-    [workItems, project?.startDate]
+    () => generateSCurveData(workItems, project?.startDate, project?.targetEndDate),
+    [workItems, project?.startDate, project?.targetEndDate]
   );
+
+  const periodLabel = useMemo(() => {
+    const fmt = (iso?: string) => {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      return isNaN(d.getTime())
+        ? iso
+        : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    };
+    return `${fmt(project?.startDate || '2027-01-05')} – ${fmt(project?.targetEndDate || '2028-01-05')}`;
+  }, [project?.startDate, project?.targetEndDate]);
 
   // If monthly, aggregate weekly points dynamically based on project startDate
   const chartData = useMemo(() => {
@@ -91,7 +102,7 @@ export const SCurveChart: React.FC<SCurveChartProps> = ({
             <h2 className="text-lg font-black text-slate-900 dark:text-white">Analisis Kurva S (S-Curve) Proyek</h2>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Perbandingan Kumulatif Target vs Realisasi vs Deviasi Pembangunan Gedung FORESYNDO 2
+            Perbandingan Kumulatif Target vs Realisasi vs Deviasi &bull; Periode Pelaksanaan: <strong className="text-slate-700 dark:text-slate-200">{periodLabel}</strong>
           </p>
         </div>
 
@@ -318,9 +329,9 @@ export const SCurveChart: React.FC<SCurveChartProps> = ({
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="overflow-auto max-h-[420px] rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold uppercase text-[10px]">
+            <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold uppercase text-[10px]">
               <tr>
                 <th className="p-3">Periode</th>
                 <th className="p-3">Tanggal Opname</th>
@@ -331,7 +342,7 @@ export const SCurveChart: React.FC<SCurveChartProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {filteredTableData.slice(0, 15).map((pt) => {
+              {filteredTableData.map((pt) => {
                 const isDelayedPeriod = pt.deviationPercent !== undefined && pt.deviationPercent < 0;
                 return (
                   <tr

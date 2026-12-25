@@ -122,7 +122,10 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   const isSevereDeviation = deviation < -5;
 
   // Generate Recharts data points for weekly vs target comparison
-  const rawSCurve = useMemo(() => generateSCurveData(workItems), [workItems]);
+  const rawSCurve = useMemo(
+    () => generateSCurveData(workItems, project.startDate, project.targetEndDate),
+    [workItems, project.startDate, project.targetEndDate]
+  );
 
   const chartData = useMemo(() => {
     return rawSCurve.map((pt, idx, arr) => {

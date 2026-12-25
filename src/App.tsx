@@ -98,6 +98,10 @@ import {
   calculateTargetProgress,
   calculateDeviation,
 } from './utils/calculations';
+import {
+  computeDaysOffset,
+  safeShiftDate,
+} from './utils/dateScheduleSync';
 
 import { useSyncMonitor } from './hooks/useSyncMonitor';
 
@@ -789,6 +793,10 @@ export default function App() {
         );
       }
 
+      const OFFICIAL_START = '2027-01-05';
+      const OFFICIAL_END = '2028-01-05';
+      let scheduleOffsetDays = 0;
+
       if (
         remoteData.projectInfo
       ) {
@@ -813,6 +821,27 @@ export default function App() {
             INITIAL_CONTRACTOR_PROFILE;
         }
 
+        if (
+          remoteProject.startDate &&
+          remoteProject.startDate < OFFICIAL_START
+        ) {
+          scheduleOffsetDays = computeDaysOffset(
+            remoteProject.startDate,
+            OFFICIAL_START
+          );
+          remoteProject.startDate = OFFICIAL_START;
+          remoteProject.targetEndDate = OFFICIAL_END;
+          skipNextAutoSyncRef.current = false;
+        } else if (
+          !remoteProject.targetEndDate ||
+          remoteProject.targetEndDate < OFFICIAL_END
+        ) {
+          if (remoteProject.startDate === OFFICIAL_START) {
+            remoteProject.targetEndDate = OFFICIAL_END;
+            skipNextAutoSyncRef.current = false;
+          }
+        }
+
         setProject(
           remoteProject
         );
@@ -823,9 +852,30 @@ export default function App() {
           remoteData.workItems
         )
       ) {
-        setWorkItems(
-          remoteData.workItems
-        );
+        const rawItems: WorkItem[] = remoteData.workItems;
+        const earliestItemStart = rawItems
+          .map((w) => w.startDate)
+          .filter(Boolean)
+          .sort()[0];
+        const wiOffset =
+          scheduleOffsetDays > 0
+            ? scheduleOffsetDays
+            : earliestItemStart && earliestItemStart < OFFICIAL_START
+            ? computeDaysOffset(earliestItemStart, OFFICIAL_START)
+            : 0;
+
+        if (wiOffset !== 0) {
+          skipNextAutoSyncRef.current = false;
+          setWorkItems(
+            rawItems.map((wi) => ({
+              ...wi,
+              startDate: safeShiftDate(wi.startDate, wiOffset),
+              endDate: safeShiftDate(wi.endDate, wiOffset),
+            }))
+          );
+        } else {
+          setWorkItems(rawItems);
+        }
       }
 
       if (
@@ -833,9 +883,20 @@ export default function App() {
           remoteData.paymentTerms
         )
       ) {
-        setPaymentTerms(
-          remoteData.paymentTerms
-        );
+        const rawTerms: PaymentTerm[] = remoteData.paymentTerms;
+        if (scheduleOffsetDays > 0) {
+          setPaymentTerms(
+            rawTerms.map((pt) => ({
+              ...pt,
+              paymentDate:
+                pt.paymentDate && pt.paymentDate < OFFICIAL_START
+                  ? safeShiftDate(pt.paymentDate, scheduleOffsetDays)
+                  : pt.paymentDate,
+            }))
+          );
+        } else {
+          setPaymentTerms(rawTerms);
+        }
       }
 
       if (
@@ -883,9 +944,24 @@ export default function App() {
           remoteData.materials
         )
       ) {
-        setMaterials(
-          remoteData.materials
-        );
+        const rawMaterials: MaterialItem[] = remoteData.materials;
+        if (scheduleOffsetDays > 0) {
+          setMaterials(
+            rawMaterials.map((m) => ({
+              ...m,
+              arrivalDate:
+                m.arrivalDate && m.arrivalDate < OFFICIAL_START
+                  ? safeShiftDate(m.arrivalDate, scheduleOffsetDays)
+                  : m.arrivalDate,
+              usageDate:
+                m.usageDate && m.usageDate < OFFICIAL_START
+                  ? safeShiftDate(m.usageDate, scheduleOffsetDays)
+                  : m.usageDate,
+            }))
+          );
+        } else {
+          setMaterials(rawMaterials);
+        }
       }
 
       if (
@@ -903,9 +979,20 @@ export default function App() {
           remoteData.allocations
         )
       ) {
-        setAllocations(
-          remoteData.allocations
-        );
+        const rawAllocs: WorkerAllocation[] = remoteData.allocations;
+        if (scheduleOffsetDays > 0) {
+          setAllocations(
+            rawAllocs.map((a) => ({
+              ...a,
+              assignedDate:
+                a.assignedDate && a.assignedDate < OFFICIAL_START
+                  ? safeShiftDate(a.assignedDate, scheduleOffsetDays)
+                  : a.assignedDate,
+            }))
+          );
+        } else {
+          setAllocations(rawAllocs);
+        }
       }
 
       if (
@@ -943,9 +1030,30 @@ export default function App() {
           remoteData.calendarEvents
         )
       ) {
-        setCalendarEvents(
-          remoteData.calendarEvents
-        );
+        const rawEvents: CalendarEvent[] = remoteData.calendarEvents;
+        const earliestEvDate = rawEvents
+          .map((e) => e.date)
+          .filter(Boolean)
+          .sort()[0];
+        const evOffset =
+          scheduleOffsetDays > 0
+            ? scheduleOffsetDays
+            : earliestEvDate && earliestEvDate < '2026-12-22'
+            ? computeDaysOffset(earliestEvDate, OFFICIAL_START)
+            : 0;
+
+        if (evOffset !== 0) {
+          skipNextAutoSyncRef.current = false;
+          setCalendarEvents(
+            rawEvents.map((ev) => ({
+              ...ev,
+              date: safeShiftDate(ev.date, evOffset),
+              endDate: ev.endDate ? safeShiftDate(ev.endDate, evOffset) : undefined,
+            }))
+          );
+        } else {
+          setCalendarEvents(rawEvents);
+        }
       }
 
       if (

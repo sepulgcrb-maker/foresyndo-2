@@ -49,7 +49,7 @@ export const GanttChart: React.FC<GanttChartProps> = ({ workItems, project, onUp
         d.setDate(d.getDate() + (i - 1) * 7);
         headers.push({
           label: `M${i}`,
-          subLabel: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
+          subLabel: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: '2-digit' }),
         });
       }
       return headers;
@@ -109,7 +109,10 @@ export const GanttChart: React.FC<GanttChartProps> = ({ workItems, project, onUp
             <h2 className="text-lg font-black text-slate-900 dark:text-white">Gantt Chart Interactive Proyek</h2>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Visualisasi Timeline & Skala Pengerjaan Gedung FORESYNDO 2
+            Visualisasi Timeline &amp; Skala Pengerjaan Gedung FORESYNDO 2 &bull; Periode:{' '}
+            <strong className="text-slate-700 dark:text-slate-200">
+              {project?.startDate || '2027-01-05'} s/d {project?.targetEndDate || '2028-01-05'}
+            </strong>
           </p>
         </div>
 

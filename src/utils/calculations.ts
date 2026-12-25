@@ -130,9 +130,13 @@ export function calculateFinancialSummary(contractValue: number, terms: PaymentT
 }
 
 /**
- * Generate weekly S-Curve data points for Recharts (Week 1 to Week 52 — 365 calendar days)
+ * Generate weekly S-Curve data points for Recharts spanning projectStartDate to projectTargetEndDate (365 calendar days).
  */
-export function generateSCurveData(workItems: WorkItem[], projectStartDate?: string): SCurveDataPoint[] {
+export function generateSCurveData(
+  workItems: WorkItem[],
+  projectStartDate?: string,
+  projectTargetEndDate?: string
+): SCurveDataPoint[] {
   const points: SCurveDataPoint[] = [];
 
   let startDate: Date;
@@ -149,21 +153,55 @@ export function generateSCurveData(workItems: WorkItem[], projectStartDate?: str
         : new Date('2027-01-05');
   }
 
+  let endDate: Date;
+  if (projectTargetEndDate && !isNaN(new Date(projectTargetEndDate).getTime())) {
+    endDate = new Date(projectTargetEndDate);
+  } else {
+    endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 365);
+  }
+
+  if (endDate <= startDate) {
+    endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 365);
+  }
+
+  const totalDays = Math.max(7, Math.round((endDate.getTime() - startDate.getTime()) / 86400000));
+  const totalWeeks = Math.max(12, Math.ceil(totalDays / 7));
+
   const currentProgress = calculatePhysicalProgress(workItems);
   const isUnstarted = currentProgress === 0;
-  const currentWeekIndex = isUnstarted ? 0 : 26;
+  const currentWeekIndex = isUnstarted ? 0 : Math.min(totalWeeks - 1, Math.round(totalWeeks / 2));
+  const midpoint = (totalWeeks + 1) / 2;
+  const steepness = Math.max(3, totalWeeks / 8);
 
   let accumTarget = 0;
   let accumRealized = 0;
 
-  for (let week = 1; week <= 52; week++) {
+  for (let week = 1; week <= totalWeeks + 1; week++) {
     const d = new Date(startDate);
-    d.setDate(d.getDate() + (week - 1) * 7);
-    const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+    if (week <= totalWeeks) {
+      d.setDate(d.getDate() + (week - 1) * 7);
+      if (d > endDate) d.setTime(endDate.getTime());
+    } else {
+      d.setTime(endDate.getTime());
+    }
+    const prevDate = points.length > 0 ? points[points.length - 1].date : null;
+    const dateStr = d.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: '2-digit',
+    });
+    if (week > totalWeeks && dateStr === prevDate) {
+      // Exact end date already represented by previous point
+      points[points.length - 1].targetCumulativePercent = 100;
+      break;
+    }
 
-    // Logistic S-Curve formula for planned target curve (0 to 100% across 52 weeks)
-    const x = (week - 26.5) / 6.5;
-    const targetVal = week === 52 ? 100 : 100 / (1 + Math.exp(-x));
+    // Logistic S-Curve formula for planned target curve (0 to 100% across contract period)
+    const x = (week - midpoint) / steepness;
+    const isFinalPoint = week >= totalWeeks + 1 || d.getTime() >= endDate.getTime();
+    const targetVal = isFinalPoint ? 100 : 100 / (1 + Math.exp(-x));
     accumTarget = Math.min(100, Math.max(0, Math.round(targetVal * 10) / 10));
 
     let realizedVal: number | undefined;
@@ -172,7 +210,7 @@ export function generateSCurveData(workItems: WorkItem[], projectStartDate?: str
         realizedVal = 0;
       }
     } else {
-      if (week <= currentWeekIndex) {
+      if (week <= currentWeekIndex + 1) {
         if (week <= 10) {
           realizedVal = accumTarget * 1.02;
         } else if (week <= 18) {
@@ -196,6 +234,8 @@ export function generateSCurveData(workItems: WorkItem[], projectStartDate?: str
       realizedCumulativePercent: realizedVal as unknown as number,
       deviationPercent: realizedVal !== undefined ? dev : (undefined as unknown as number),
     });
+
+    if (isFinalPoint) break;
   }
 
   const currentTarget = calculateTargetProgress(workItems);
