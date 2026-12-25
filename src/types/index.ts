@@ -172,6 +172,11 @@ export interface PhotoItem {
   url: string;
   uploadedBy: string;
   notes?: string;
+  storageBucket?: string;
+  storagePath?: string;
+  mimeType?: string;
+  fileSize?: string;
+  dailyLogId?: string;
 }
 
 export type WeatherCondition = 'Cerah' | 'Berawan' | 'Hujan Gerimis' | 'Hujan Lebat';
@@ -441,6 +446,9 @@ export interface ProjectDocument {
   fileSize: string;
   fileName: string;
   fileUrl?: string;
+  storageBucket?: string;
+  storagePath?: string;
+  mimeType?: string;
   uploadDate: string; // YYYY-MM-DD
   uploadedBy: string;
   uploadedByRole: UserRole;

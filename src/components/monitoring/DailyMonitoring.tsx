@@ -27,6 +27,11 @@ import { SafeImage } from '../common/SafeImage';
 import { INITIAL_PROJECT_INFO } from '../../data/initialData';
 import { generateDailyLogsPDF } from '../../utils/exportEngine';
 import { showToast } from '../common/AppDialogHost';
+import {
+  IMAGES_BUCKET,
+  uploadFileToSupabaseStorage,
+  uploadDataUrlToSupabaseStorage,
+} from '../../lib/supabaseStorage';
 
 interface DailyMonitoringProps {
   dailyLogs: DailyLog[];
@@ -86,6 +91,7 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
 
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   // Allow Kontraktor, Konsultan Pengawas, Owner, and internal roles to input daily logs
   const canInput =
@@ -142,9 +148,32 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
   };
 
   // Callback when a photo is captured via ProgressCameraModal
-  const handleCameraCapture = (photoDataUrl: string, caption?: string) => {
+  const handleCameraCapture = async (photoDataUrl: string, caption?: string) => {
+    // Ensure form modal is open so the user can verify and complete the log details
+    if (!isModalOpen) {
+      setIsModalOpen(true);
+      fetchJatitujuhWeather();
+    }
+
+    setIsUploadingPhoto(true);
+    let finalUrl = photoDataUrl;
+    try {
+      const uploaded = await uploadDataUrlToSupabaseStorage(photoDataUrl, IMAGES_BUCKET, {
+        folder: 'daily-logs',
+        fileName: `${(caption || 'laporan-harian').slice(0, 32)}.jpg`,
+      });
+      if (uploaded) {
+        finalUrl = uploaded.publicUrl;
+        showToast('Foto laporan harian berhasil diunggah ke Supabase Storage.', 'success');
+      } else {
+        showToast('Bucket gambar Supabase belum siap — foto dilampirkan secara lokal sementara.', 'warning');
+      }
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+
     setNewLog((prev) => {
-      const updatedPhotos = [photoDataUrl, ...(prev.photos || [])];
+      const updatedPhotos = [finalUrl, ...(prev.photos || [])];
       let updatedSummary = prev.activitySummary;
       if (!updatedSummary && caption) {
         updatedSummary = `Pekerjaan: ${caption}`;
@@ -155,12 +184,6 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
         activitySummary: updatedSummary,
       };
     });
-
-    // Ensure form modal is open so the user can verify and complete the log details
-    if (!isModalOpen) {
-      setIsModalOpen(true);
-      fetchJatitujuhWeather();
-    }
   };
 
   // Remove attached photo from form
@@ -172,9 +195,29 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
   };
 
   // Handle direct file upload from form
-  const handleDirectFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDirectFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+
+    setIsUploadingPhoto(true);
+    try {
+      const uploaded = await uploadFileToSupabaseStorage(file, IMAGES_BUCKET, {
+        folder: 'daily-logs',
+        fileName: file.name,
+      });
+      if (uploaded) {
+        setNewLog((prev) => ({
+          ...prev,
+          photos: [uploaded.publicUrl, ...(prev.photos || [])],
+        }));
+        showToast('Foto laporan harian berhasil diunggah ke Supabase Storage.', 'success');
+        setIsUploadingPhoto(false);
+        return;
+      }
+    } catch (err) {
+      console.warn('[DAILY LOG UPLOAD] Fallback ke data URL lokal:', err);
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -184,10 +227,15 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
           ...prev,
           photos: [dataUrl, ...(prev.photos || [])],
         }));
+        showToast('Bucket gambar Supabase belum siap — foto dilampirkan secara lokal sementara.', 'warning');
       }
+      setIsUploadingPhoto(false);
+    };
+    reader.onerror = () => {
+      setIsUploadingPhoto(false);
+      showToast('Gagal membaca berkas gambar.', 'error');
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   // Add URL photo manually
@@ -523,10 +571,16 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
 
                   <button
                     type="button"
+                    disabled={isUploadingPhoto}
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-60 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" /> Upload Berkas / Galeri
+                    {isUploadingPhoto ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-500" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                    )}
+                    {isUploadingPhoto ? 'Mengunggah...' : 'Upload Berkas / Galeri'}
                   </button>
 
                   <button

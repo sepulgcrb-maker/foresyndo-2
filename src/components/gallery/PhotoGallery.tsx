@@ -26,6 +26,13 @@ import {
 } from 'lucide-react';
 import { ProgressCameraModal } from '../monitoring/ProgressCameraModal';
 import { SafeImage, ImageClarityMode } from '../common/SafeImage';
+import { showToast } from '../common/AppDialogHost';
+import {
+  IMAGES_BUCKET,
+  uploadFileToSupabaseStorage,
+  uploadDataUrlToSupabaseStorage,
+  formatBytesSize,
+} from '../../lib/supabaseStorage';
 
 interface PhotoGalleryProps {
   photos: PhotoItem[];
@@ -56,6 +63,7 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
   const [photoSourceType, setPhotoSourceType] = useState<'camera' | 'gallery' | 'url' | null>(null);
   const [showUrlField, setShowUrlField] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -160,41 +168,99 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   };
 
   // When photo is captured via ProgressCameraModal
-  const handleCameraCapture = (photoDataUrl: string, caption?: string) => {
+  const handleCameraCapture = async (photoDataUrl: string, caption?: string) => {
+    setPhotoSourceType('camera');
+    setIsCameraModalOpen(false);
+    setIsUploadModalOpen(true);
     setNewPhoto((prev) => ({
       ...prev,
       url: photoDataUrl,
       title: prev.title || caption || 'Dokumentasi Progres Fisik Lapangan',
     }));
-    setPhotoSourceType('camera');
-    setIsCameraModalOpen(false);
-    setIsUploadModalOpen(true);
+
+    setIsUploadingPhoto(true);
+    try {
+      const uploaded = await uploadDataUrlToSupabaseStorage(photoDataUrl, IMAGES_BUCKET, {
+        folder: 'gallery',
+        fileName: `${(caption || 'kamera').slice(0, 32)}.jpg`,
+      });
+      if (uploaded) {
+        setNewPhoto((prev) => ({
+          ...prev,
+          url: uploaded.publicUrl,
+          storageBucket: uploaded.bucket,
+          storagePath: uploaded.storagePath,
+          mimeType: uploaded.mimeType,
+          fileSize: uploaded.sizeBytes > 0 ? formatBytesSize(uploaded.sizeBytes) : undefined,
+        }));
+        showToast('Foto kamera berhasil diunggah ke Supabase Storage.', 'success');
+      } else {
+        showToast('Bucket gambar Supabase belum siap — memakai pratinjau lokal sementara.', 'warning');
+      }
+    } finally {
+      setIsUploadingPhoto(false);
+    }
   };
 
   // When file is picked from gallery
-  const handleGalleryFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleGalleryFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+
+    const cleanFileName = file.name
+      .replace(/\.[^/.]+$/, '')
+      .replace(/[-_]/g, ' ')
+      .trim();
+
+    setPhotoSourceType('gallery');
+    setIsUploadingPhoto(true);
+
+    try {
+      const uploaded = await uploadFileToSupabaseStorage(file, IMAGES_BUCKET, {
+        folder: 'gallery',
+        fileName: file.name,
+      });
+      if (uploaded) {
+        setNewPhoto((prev) => ({
+          ...prev,
+          url: uploaded.publicUrl,
+          storageBucket: uploaded.bucket,
+          storagePath: uploaded.storagePath,
+          mimeType: uploaded.mimeType,
+          fileSize: uploaded.sizeBytes > 0 ? formatBytesSize(uploaded.sizeBytes) : undefined,
+          title: prev.title || cleanFileName || 'Dokumentasi Fisik Lapangan',
+        }));
+        showToast('Foto galeri berhasil diunggah ke Supabase Storage.', 'success');
+        setIsUploadingPhoto(false);
+        return;
+      }
+    } catch (err) {
+      console.warn('[GALLERY UPLOAD] Fallback ke data URL lokal:', err);
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
       const dataUrl = event.target?.result as string;
       if (dataUrl) {
-        const cleanFileName = file.name
-          .replace(/\.[^/.]+$/, '')
-          .replace(/[-_]/g, ' ')
-          .trim();
-
         setNewPhoto((prev) => ({
           ...prev,
           url: dataUrl,
+          storageBucket: undefined,
+          storagePath: undefined,
+          mimeType: file.type || undefined,
+          fileSize: formatBytesSize(file.size),
           title: prev.title || cleanFileName || 'Dokumentasi Fisik Lapangan',
         }));
-        setPhotoSourceType('gallery');
+        showToast('Bucket gambar Supabase belum siap — memakai pratinjau lokal sementara.', 'warning');
       }
+      setIsUploadingPhoto(false);
+    };
+    reader.onerror = () => {
+      setIsUploadingPhoto(false);
+      showToast('Gagal membaca berkas gambar.', 'error');
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   // Reset or clear selected photo
@@ -848,10 +914,10 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={!newPhoto.url || !newPhoto.title}
+                  disabled={!newPhoto.url || !newPhoto.title || isUploadingPhoto}
                   className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-black flex items-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all cursor-pointer"
                 >
-                  <CheckCircle2 className="w-4 h-4" /> Simpan ke Galeri
+                  <CheckCircle2 className="w-4 h-4" /> {isUploadingPhoto ? 'Mengunggah ke Supabase...' : 'Simpan ke Galeri'}
                 </button>
               </div>
             </form>

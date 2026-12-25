@@ -2,6 +2,12 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { QRSignature } from '../common/QRSignature';
 import { showToast } from '../common/AppDialogHost';
 import {
+  DOCUMENTS_BUCKET,
+  uploadFileToSupabaseStorage,
+  uploadDataUrlToSupabaseStorage,
+  formatBytesSize,
+} from '../../lib/supabaseStorage';
+import {
   Files,
   FileText,
   Upload,
@@ -117,6 +123,9 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
     fileSize: string;
     fileName: string;
     fileUrl?: string;
+    storageBucket?: string;
+    storagePath?: string;
+    mimeType?: string;
     version: string;
     confidentiality: DocumentConfidentiality;
     description: string;
@@ -129,12 +138,16 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
     fileSize: '3.5 MB',
     fileName: '',
     fileUrl: undefined,
+    storageBucket: undefined,
+    storagePath: undefined,
+    mimeType: undefined,
     version: 'Rev.00',
     confidentiality: 'Khusus Tripartit (Owner-MK-Kontraktor)',
     description: '',
     tagsInput: 'Struktur, Shop Drawing',
   });
   const [isDragging, setIsDragging] = useState(false);
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [fakeFileSelected, setFakeFileSelected] = useState<string | null>(null);
 
   // Role classification & Permission checks
@@ -332,13 +345,70 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
         : (file.size / 1024).toFixed(0) + ' KB';
 
     setFakeFileSelected(file.name);
+    setIsUploadingFile(true);
 
-    // Read real file data URL for PDF/Image preview & download
+    const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
+
+    const finalizeSelection = async (
+      fallbackDataUrl: string,
+      resolvedSize: string,
+      preferCompressedDataUrl: boolean
+    ) => {
+      try {
+        const uploaded = preferCompressedDataUrl
+          ? await uploadDataUrlToSupabaseStorage(fallbackDataUrl, DOCUMENTS_BUCKET, {
+              folder: `documents/${uploadForm.category || 'general'}`,
+              fileName: file.name,
+            })
+          : await uploadFileToSupabaseStorage(file, DOCUMENTS_BUCKET, {
+              folder: `documents/${uploadForm.category || 'general'}`,
+              fileName: file.name,
+            });
+
+        if (uploaded) {
+          setUploadForm((prev) => ({
+            ...prev,
+            fileName: file.name,
+            title: prev.title || cleanTitle,
+            fileType: type,
+            fileSize: uploaded.sizeBytes > 0 ? formatBytesSize(uploaded.sizeBytes) : resolvedSize,
+            fileUrl: uploaded.publicUrl,
+            storageBucket: uploaded.bucket,
+            storagePath: uploaded.storagePath,
+            mimeType: uploaded.mimeType,
+          }));
+          showToast('Berkas berhasil diunggah ke Supabase Storage.', 'success');
+          return;
+        }
+      } catch (err) {
+        console.warn('[DOC UPLOAD] Fallback ke data URL lokal:', err);
+      } finally {
+        setIsUploadingFile(false);
+      }
+
+      setUploadForm((prev) => ({
+        ...prev,
+        fileName: file.name,
+        title: prev.title || cleanTitle,
+        fileType: type,
+        fileSize: resolvedSize,
+        fileUrl: fallbackDataUrl,
+        storageBucket: undefined,
+        storagePath: undefined,
+        mimeType: file.type || undefined,
+      }));
+      showToast(
+        'Bucket Supabase belum siap atau offline — berkas disimpan sementara sebagai lampiran lokal.',
+        'warning'
+      );
+    };
+
+    // Read real file data URL for PDF/Image preview & fallback
     const reader = new FileReader();
     reader.onload = (event) => {
       const dataUrl = event.target?.result as string;
 
-      // Optimasi gambar besar via HTML5 canvas agar tidak membengkak di snapshot/Supabase
+      // Optimasi gambar besar via HTML5 canvas agar upload cepat & hemat storage
       if (type === 'image' && dataUrl && dataUrl.length > 250000) {
         const img = new Image();
         img.onload = () => {
@@ -362,54 +432,22 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
             ctx.drawImage(img, 0, 0, w, h);
             const compressed = canvas.toDataURL('image/jpeg', 0.82);
             const compSizeKb = Math.round((compressed.length * 0.75) / 1024);
-            setUploadForm((prev) => ({
-              ...prev,
-              fileName: file.name,
-              title:
-                prev.title ||
-                file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-              fileType: type,
-              fileSize: `${compSizeKb} KB`,
-              fileUrl: compressed,
-            }));
+            void finalizeSelection(compressed, `${compSizeKb} KB`, true);
             return;
           }
-          setUploadForm((prev) => ({
-            ...prev,
-            fileName: file.name,
-            title:
-              prev.title ||
-              file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-            fileType: type,
-            fileSize: sizeStr,
-            fileUrl: dataUrl,
-          }));
+          void finalizeSelection(dataUrl, sizeStr, false);
         };
         img.onerror = () => {
-          setUploadForm((prev) => ({
-            ...prev,
-            fileName: file.name,
-            title:
-              prev.title ||
-              file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-            fileType: type,
-            fileSize: sizeStr,
-            fileUrl: dataUrl,
-          }));
+          void finalizeSelection(dataUrl, sizeStr, false);
         };
         img.src = dataUrl;
       } else {
-        setUploadForm((prev) => ({
-          ...prev,
-          fileName: file.name,
-          title:
-            prev.title ||
-            file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
-          fileType: type,
-          fileSize: sizeStr,
-          fileUrl: dataUrl,
-        }));
+        void finalizeSelection(dataUrl, sizeStr, false);
       }
+    };
+    reader.onerror = () => {
+      setIsUploadingFile(false);
+      showToast('Gagal membaca berkas yang dipilih.', 'error');
     };
     reader.readAsDataURL(file);
   };
@@ -429,7 +467,7 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
       <rect width="900" height="600" fill="url(#cadgrid)" />
       <rect x="40" y="40" width="820" height="520" fill="none" stroke="#38bdf8" stroke-width="2" />
       <text x="450" y="80" fill="#f8fafc" font-size="20" font-family="sans-serif" font-weight="bold" text-anchor="middle">PROYEK GEDUNG FORESYNDO 2 - GAMBAR ELEVASI &amp; FASADE UTAMA</text>
-      <text x="450" y="105" fill="#94a3b8" font-size="13" font-family="sans-serif" text-anchor="middle">SKALA 1:50 | KONSULTAN MK: PT BINA MANDIRI KONSULTAN | TANGGAL: 14 SEPTEMBER 2026</text>
+      <text x="450" y="105" fill="#94a3b8" font-size="13" font-family="sans-serif" text-anchor="middle">SKALA 1:50 | KONSULTAN MK: PT BINA MANDIRI KONSULTAN | TANGGAL: 14 JANUARI 2027</text>
       <rect x="180" y="140" width="540" height="340" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5" />
       <rect x="220" y="180" width="100" height="80" fill="#0284c7" fill-opacity="0.4" stroke="#38bdf8" stroke-width="1.5" />
       <rect x="360" y="180" width="180" height="80" fill="#0284c7" fill-opacity="0.4" stroke="#38bdf8" stroke-width="1.5" />
@@ -507,6 +545,9 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
       fileSize: uploadForm.fileSize || '2.4 MB',
       fileName: uploadForm.fileName || `${uploadForm.documentNumber}.${uploadForm.fileType}`,
       fileUrl: uploadForm.fileUrl,
+      storageBucket: uploadForm.storageBucket,
+      storagePath: uploadForm.storagePath,
+      mimeType: uploadForm.mimeType,
       uploadDate: new Date().toISOString().split('T')[0],
       uploadedBy: activeUserName,
       uploadedByRole: userRole,
@@ -542,6 +583,9 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
       fileSize: '3.5 MB',
       fileName: '',
       fileUrl: undefined,
+      storageBucket: undefined,
+      storagePath: undefined,
+      mimeType: undefined,
       version: 'Rev.00',
       confidentiality: 'Khusus Tripartit (Owner-MK-Kontraktor)',
       description: '',
@@ -1607,7 +1651,13 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                   accept=".pdf,image/png,image/jpeg,image/jpg,image/webp,.dwg,.xlsx,.xls,.docx,.doc"
                 />
                 <label htmlFor="doc-file-input" className="cursor-pointer space-y-2 block">
-                  {uploadForm.fileUrl && (uploadForm.fileType === 'image' || uploadForm.fileUrl.startsWith('data:image')) ? (
+                  {isUploadingFile ? (
+                    <div className="py-3 space-y-2">
+                      <div className="w-10 h-10 rounded-full border-2 border-orange-500 border-t-transparent animate-spin mx-auto" />
+                      <div className="font-bold text-orange-400 text-xs">Mengunggah ke Supabase Storage...</div>
+                      <div className="text-[11px] text-slate-400">{fakeFileSelected}</div>
+                    </div>
+                  ) : uploadForm.fileUrl && (uploadForm.fileType === 'image' || uploadForm.fileUrl.startsWith('data:image')) ? (
                     <div className="space-y-2">
                       <div className="max-h-36 overflow-hidden rounded-xl border border-emerald-500/30 mx-auto inline-block">
                         <img
@@ -1617,7 +1667,9 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                         />
                       </div>
                       <div className="font-bold text-emerald-400 text-xs">{fakeFileSelected} ({uploadForm.fileSize})</div>
-                      <div className="text-[11px] text-slate-400">Klik atau seret untuk mengganti berkas gambar</div>
+                      <div className="text-[11px] text-slate-400">
+                        {uploadForm.storagePath ? 'Tersimpan di Supabase Storage • ' : ''}Klik atau seret untuk mengganti berkas
+                      </div>
                     </div>
                   ) : (
                     <>
@@ -1627,7 +1679,9 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                       {fakeFileSelected ? (
                         <div>
                           <div className="font-bold text-emerald-400 text-sm">{fakeFileSelected} ({uploadForm.fileSize})</div>
-                          <div className="text-[11px] text-slate-400">Klik untuk mengganti berkas yang dipilih</div>
+                          <div className="text-[11px] text-slate-400">
+                            {uploadForm.storagePath ? 'Tersimpan di Supabase Storage • ' : ''}Klik untuk mengganti berkas yang dipilih
+                          </div>
                         </div>
                       ) : (
                         <div>
@@ -1788,9 +1842,10 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-lg shadow-orange-500/25 transition-all cursor-pointer flex items-center gap-2"
+                  disabled={isUploadingFile}
+                  className="px-6 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-bold shadow-lg shadow-orange-500/25 transition-all cursor-pointer flex items-center gap-2"
                 >
-                  <Upload className="w-4 h-4" /> Simpan & Terbitkan Dokumen
+                  <Upload className="w-4 h-4" /> {isUploadingFile ? 'Mengunggah...' : 'Simpan & Terbitkan Dokumen'}
                 </button>
               </div>
             </form>

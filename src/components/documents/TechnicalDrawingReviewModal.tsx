@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { showToast } from '../common/AppDialogHost';
 import {
+  DOCUMENTS_BUCKET,
+  uploadFileToSupabaseStorage,
+} from '../../lib/supabaseStorage';
+import {
   X,
   CheckCircle2,
   AlertTriangle,
@@ -62,6 +66,7 @@ export const TechnicalDrawingReviewModal: React.FC<TechnicalDrawingReviewModalPr
   );
   const [reviewComment, setReviewComment] = useState('');
   const [attachedFileUrl, setAttachedFileUrl] = useState<string | undefined>(doc.fileUrl);
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
 
   // Drawing Visual States
   const [zoom, setZoom] = useState<number>(100);
@@ -152,17 +157,42 @@ export const TechnicalDrawingReviewModal: React.FC<TechnicalDrawingReviewModalPr
   const handleRotate = () => setRotation((prev) => (prev + 90) % 360);
 
   // File replacement right in review modal
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const dataUrl = event.target?.result as string;
-        setAttachedFileUrl(dataUrl);
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingFile(true);
+    try {
+      const uploaded = await uploadFileToSupabaseStorage(file, DOCUMENTS_BUCKET, {
+        folder: 'revisions',
+        fileName: file.name,
+      });
+      if (uploaded) {
+        setAttachedFileUrl(uploaded.publicUrl);
         setImageError(false);
-      };
-      reader.readAsDataURL(file);
+        showToast('Berkas revisi berhasil diunggah ke Supabase Storage.', 'success');
+        setIsUploadingFile(false);
+        e.target.value = '';
+        return;
+      }
+    } catch (err) {
+      console.warn('[DRAWING REVIEW] Fallback ke data URL lokal:', err);
     }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string;
+      setAttachedFileUrl(dataUrl);
+      setImageError(false);
+      setIsUploadingFile(false);
+      showToast('Bucket Supabase belum siap — berkas revisi disimpan sementara di lokal.', 'warning');
+    };
+    reader.onerror = () => {
+      setIsUploadingFile(false);
+      showToast('Gagal membaca berkas revisi.', 'error');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   // Quick Preset Comments
@@ -390,12 +420,13 @@ export const TechnicalDrawingReviewModal: React.FC<TechnicalDrawingReviewModalPr
                 />
                 <button
                   type="button"
+                  disabled={isUploadingFile}
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/40 text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ml-1"
+                  className="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 disabled:opacity-60 text-indigo-300 border border-indigo-500/40 text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ml-1"
                   title="Ganti / Lampirkan Berkas Gambar Baru untuk Direview"
                 >
                   <Upload className="w-3 h-3 text-indigo-400" />
-                  <span>Ganti Berkas</span>
+                  <span>{isUploadingFile ? 'Mengunggah...' : 'Ganti Berkas'}</span>
                 </button>
               </div>
             </div>

@@ -113,6 +113,8 @@ import {
   deleteDocumentFromSupabase,
   deleteDailyLogFromSupabase,
   deleteMaterialFromSupabase,
+  upsertDocumentToSupabase,
+  upsertPhotoToSupabase,
 } from './lib/supabaseService';
 import { supabase } from './lib/supabase';
 
@@ -2250,6 +2252,8 @@ export default function App() {
                 currentRole,
               notes:
                 logData.activitySummary,
+              dailyLogId:
+                newLog.id,
             })
           );
 
@@ -2259,6 +2263,10 @@ export default function App() {
             ...prev,
           ]
         );
+
+        newPhotoItems.forEach((item) => {
+          void upsertPhotoToSupabase(item, project.id || PROJECT_ID);
+        });
       }
 
       addAuditLog(
@@ -2290,6 +2298,8 @@ export default function App() {
           ...prev,
         ]
       );
+
+      void upsertPhotoToSupabase(newPht, project.id || PROJECT_ID);
 
       addAuditLog(
         'Upload Dokumentasi Foto',
@@ -2669,6 +2679,8 @@ export default function App() {
         ]
       );
 
+      void upsertDocumentToSupabase(newDoc, project.id || PROJECT_ID);
+
       const isMK =
         newDoc.uploadedByRole ===
         'Konsultan';
@@ -2907,6 +2919,8 @@ export default function App() {
           )
       );
 
+      void upsertDocumentToSupabase(updatedDoc, project.id || PROJECT_ID);
+
       handleAddNotification({
         title:
           'Status Dokumen Diperbarui',
@@ -2921,6 +2935,7 @@ export default function App() {
 
   const handleDeleteDocument =
     (id: string) => {
+      const targetDoc = documents.find((d) => d.id === id);
       setDocuments(
         (prev) =>
           prev.filter(
@@ -2928,8 +2943,12 @@ export default function App() {
           )
       );
 
-      // Hapus langsung dari Supabase
-      void deleteDocumentFromSupabase(id);
+      // Hapus langsung dari Supabase (tabel & file Storage bila ada)
+      void deleteDocumentFromSupabase(id, {
+        fileUrl: targetDoc?.fileUrl,
+        storageBucket: targetDoc?.storageBucket,
+        storagePath: targetDoc?.storagePath,
+      });
     };
 
   // ============================================================

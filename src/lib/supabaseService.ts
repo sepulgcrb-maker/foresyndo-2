@@ -1,5 +1,14 @@
 import { getSupabase } from './supabase';
 import {
+  DOCUMENTS_BUCKET,
+  IMAGES_BUCKET,
+  isDataUrl,
+  uploadDataUrlToSupabaseStorage,
+  deleteFromSupabaseStorage,
+  parseSupabaseStorageLocation,
+  formatBytesSize,
+} from './supabaseStorage';
+import {
   ProjectInfo,
   ProjectDocument,
   DailyLog,
@@ -1306,13 +1315,339 @@ export async function testSupabaseConnection(): Promise<SupabaseTestResult> {
   }
 }
 
+function isMissingColumnError(error: any): boolean {
+  const msg = String(error?.message || error || '').toLowerCase();
+  const code = String(error?.code || '');
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    (msg.includes('column') && (msg.includes('does not exist') || msg.includes('could not find')))
+  );
+}
+
+function isMissingTableError(error: any): boolean {
+  const msg = String(error?.message || error || '').toLowerCase();
+  const code = String(error?.code || '');
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    (msg.includes('relation') && msg.includes('does not exist')) ||
+    msg.includes('could not find the table')
+  );
+}
+
+function buildDocumentRow(
+  d: any,
+  projectId: string,
+  timestamp: string,
+  extended: boolean
+) {
+  const isLargeBase64 =
+    typeof d.fileUrl === 'string' &&
+    d.fileUrl.startsWith('data:') &&
+    d.fileUrl.length > 50000;
+  const cleanRaw = { ...d };
+  if (isLargeBase64) {
+    cleanRaw.fileUrl = '[STORED_IN_SNAPSHOT]';
+  }
+  const baseRow = {
+    id: d.id,
+    document_number: d.documentNumber,
+    title: d.title,
+    category: d.category,
+    file_type: d.fileType,
+    file_size: d.fileSize,
+    file_url: isLargeBase64
+      ? '[INLINE_BASE64_ATTACHMENT_IN_SNAPSHOT]'
+      : (d.fileUrl || null),
+    status: d.status,
+    version: d.version,
+    upload_date: d.uploadDate,
+    uploaded_by: d.uploadedBy,
+    uploaded_by_role: d.uploadedByRole,
+    description: d.description,
+    confidentiality: d.confidentiality,
+    signatures: d.signatures || d.signatories || [],
+    review_notes: d.reviewNotes || [],
+    raw_data: cleanRaw,
+    updated_at: timestamp,
+  };
+  if (!extended) return baseRow;
+
+  const parsedLoc = parseSupabaseStorageLocation(d.fileUrl);
+  return {
+    ...baseRow,
+    project_id: projectId,
+    file_name: d.fileName || null,
+    storage_bucket: d.storageBucket || parsedLoc?.bucket || DOCUMENTS_BUCKET,
+    storage_path: d.storagePath || parsedLoc?.storagePath || null,
+    mime_type: d.mimeType || null,
+    tags: Array.isArray(d.tags) ? d.tags : [],
+  };
+}
+
+function buildPhotoRow(
+  p: any,
+  projectId: string,
+  timestamp: string,
+  extended: boolean
+) {
+  const isLargeBase64 =
+    typeof p.url === 'string' &&
+    p.url.startsWith('data:') &&
+    p.url.length > 50000;
+  const cleanRaw = { ...p };
+  if (isLargeBase64) {
+    cleanRaw.url = '[STORED_IN_SNAPSHOT]';
+  }
+  const baseRow = {
+    id: p.id,
+    date: p.date || OFFICIAL_START_DATE,
+    category: p.category || 'Progress Hari Ini',
+    title: p.title || 'Dokumentasi Proyek',
+    url: isLargeBase64 ? '[INLINE_BASE64_IMAGE_IN_SNAPSHOT]' : (p.url || ''),
+    uploaded_by: p.uploadedBy || 'Admin',
+    notes: p.notes || '',
+    raw_data: cleanRaw,
+  };
+  if (!extended) return baseRow;
+
+  const parsedLoc = parseSupabaseStorageLocation(p.url);
+  return {
+    ...baseRow,
+    project_id: projectId,
+    storage_bucket: p.storageBucket || parsedLoc?.bucket || IMAGES_BUCKET,
+    storage_path: p.storagePath || parsedLoc?.storagePath || null,
+    mime_type: p.mimeType || null,
+    file_size: p.fileSize || null,
+    daily_log_id: p.dailyLogId || null,
+    updated_at: timestamp,
+  };
+}
+
+async function resolveMediaPayloadToStorage(
+  payload: ProjectSyncPayload
+): Promise<ProjectSyncPayload> {
+  let changed = false;
+
+  // 1. Resolve document attachments stored as data URLs -> bucket project-documents
+  let resolvedDocs = payload.documents;
+  if (payload.documents?.some((d) => isDataUrl(d.fileUrl))) {
+    resolvedDocs = await Promise.all(
+      payload.documents.map(async (d) => {
+        if (!isDataUrl(d.fileUrl)) return d;
+        const uploaded = await uploadDataUrlToSupabaseStorage(
+          d.fileUrl,
+          DOCUMENTS_BUCKET,
+          {
+            folder: `documents/${d.category || 'general'}`,
+            fileName: d.fileName || `${d.documentNumber || d.id}.${d.fileType || 'bin'}`,
+          }
+        );
+        if (!uploaded) return d;
+        changed = true;
+        return {
+          ...d,
+          fileUrl: uploaded.publicUrl,
+          storageBucket: uploaded.bucket,
+          storagePath: uploaded.storagePath,
+          mimeType: uploaded.mimeType,
+          fileSize: uploaded.sizeBytes > 0 ? formatBytesSize(uploaded.sizeBytes) : d.fileSize,
+        };
+      })
+    );
+  }
+
+  // 2. Resolve daily log photos stored as data URLs -> bucket project-images
+  let resolvedLogs = payload.dailyLogs;
+  if (payload.dailyLogs?.some((l) => Array.isArray(l.photos) && l.photos.some(isDataUrl))) {
+    resolvedLogs = await Promise.all(
+      payload.dailyLogs.map(async (l) => {
+        if (!Array.isArray(l.photos) || !l.photos.some(isDataUrl)) return l;
+        const nextPhotos = await Promise.all(
+          l.photos.map(async (photoUrl, idx) => {
+            if (!isDataUrl(photoUrl)) return photoUrl;
+            const uploaded = await uploadDataUrlToSupabaseStorage(
+              photoUrl,
+              IMAGES_BUCKET,
+              {
+                folder: 'daily-logs',
+                fileName: `${l.id || 'log'}_${idx + 1}.jpg`,
+              }
+            );
+            if (!uploaded) return photoUrl;
+            changed = true;
+            return uploaded.publicUrl;
+          })
+        );
+        return { ...l, photos: nextPhotos };
+      })
+    );
+  }
+
+  // 3. Resolve gallery photos stored as data URLs -> bucket project-images
+  let resolvedPhotos = payload.photos;
+  if (payload.photos?.some((p) => isDataUrl(p.url))) {
+    resolvedPhotos = await Promise.all(
+      payload.photos.map(async (p) => {
+        if (!isDataUrl(p.url)) return p;
+        const uploaded = await uploadDataUrlToSupabaseStorage(
+          p.url,
+          IMAGES_BUCKET,
+          {
+            folder: 'gallery',
+            fileName: `${p.id || 'photo'}.jpg`,
+          }
+        );
+        if (!uploaded) return p;
+        changed = true;
+        return {
+          ...p,
+          url: uploaded.publicUrl,
+          storageBucket: uploaded.bucket,
+          storagePath: uploaded.storagePath,
+          mimeType: uploaded.mimeType,
+          fileSize: uploaded.sizeBytes > 0 ? formatBytesSize(uploaded.sizeBytes) : p.fileSize,
+        };
+      })
+    );
+  }
+
+  if (!changed) return payload;
+  return {
+    ...payload,
+    documents: resolvedDocs,
+    dailyLogs: resolvedLogs,
+    photos: resolvedPhotos,
+  };
+}
+
 /**
- * Push seluruh state aplikasi langsung ke Supabase.
- *
- * IMPORTANT:
- * - Tidak ada fetch('/api/project/snapshot')
- * - Tidak ada server fallback
- * - Tidak ada localStorage fallback
+ * Simpan/update satu dokumen langsung ke tabel project_documents & Storage.
+ */
+export async function upsertDocumentToSupabase(
+  doc: ProjectDocument,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  const timestamp = new Date().toISOString();
+
+  try {
+    let targetDoc = doc;
+    if (isDataUrl(doc.fileUrl)) {
+      const uploaded = await uploadDataUrlToSupabaseStorage(
+        doc.fileUrl,
+        DOCUMENTS_BUCKET,
+        {
+          folder: `documents/${doc.category || 'general'}`,
+          fileName: doc.fileName || `${doc.documentNumber || doc.id}.${doc.fileType || 'bin'}`,
+        }
+      );
+      if (uploaded) {
+        targetDoc = {
+          ...doc,
+          fileUrl: uploaded.publicUrl,
+          storageBucket: uploaded.bucket,
+          storagePath: uploaded.storagePath,
+          mimeType: uploaded.mimeType,
+          fileSize: uploaded.sizeBytes > 0 ? formatBytesSize(uploaded.sizeBytes) : doc.fileSize,
+        };
+      }
+    }
+
+    const { error } = await supabase
+      .from('project_documents')
+      .upsert(buildDocumentRow(targetDoc, projectId, timestamp, true), { onConflict: 'id' });
+
+    if (error && isMissingColumnError(error)) {
+      const { error: fallbackErr } = await supabase
+        .from('project_documents')
+        .upsert(buildDocumentRow(targetDoc, projectId, timestamp, false), { onConflict: 'id' });
+      if (fallbackErr) {
+        console.warn('[SUPABASE] project_documents upsert notice:', fallbackErr.message);
+        return false;
+      }
+      return true;
+    }
+
+    if (error) {
+      console.warn('[SUPABASE] project_documents upsert notice:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err: any) {
+    console.warn('[SUPABASE] project_documents upsert error:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Simpan/update satu foto dokumentasi langsung ke tabel project_photos & Storage.
+ */
+export async function upsertPhotoToSupabase(
+  photo: PhotoItem,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  const timestamp = new Date().toISOString();
+
+  try {
+    let targetPhoto = photo;
+    if (isDataUrl(photo.url)) {
+      const uploaded = await uploadDataUrlToSupabaseStorage(
+        photo.url,
+        IMAGES_BUCKET,
+        {
+          folder: photo.dailyLogId ? 'daily-logs' : 'gallery',
+          fileName: `${photo.id || 'photo'}.jpg`,
+        }
+      );
+      if (uploaded) {
+        targetPhoto = {
+          ...photo,
+          url: uploaded.publicUrl,
+          storageBucket: uploaded.bucket,
+          storagePath: uploaded.storagePath,
+          mimeType: uploaded.mimeType,
+          fileSize: uploaded.sizeBytes > 0 ? formatBytesSize(uploaded.sizeBytes) : photo.fileSize,
+        };
+      }
+    }
+
+    const { error } = await supabase
+      .from('project_photos')
+      .upsert(buildPhotoRow(targetPhoto, projectId, timestamp, true), { onConflict: 'id' });
+
+    if (error && isMissingColumnError(error)) {
+      const { error: fallbackErr } = await supabase
+        .from('project_photos')
+        .upsert(buildPhotoRow(targetPhoto, projectId, timestamp, false), { onConflict: 'id' });
+      if (fallbackErr) {
+        console.warn('[SUPABASE] project_photos upsert notice:', fallbackErr.message);
+        return false;
+      }
+      return true;
+    }
+
+    if (error) {
+      if (isMissingTableError(error)) {
+        console.warn('[SUPABASE] Tabel project_photos belum dibuat. Jalankan supabase_documents_and_images.sql di SQL Editor Supabase.');
+      } else {
+        console.warn('[SUPABASE] project_photos upsert notice:', error.message);
+      }
+      return false;
+    }
+    return true;
+  } catch (err: any) {
+    console.warn('[SUPABASE] project_photos upsert error:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Push seluruh state aplikasi langsung ke Supabase (Database + Storage).
  */
 export async function pushAllDataToSupabase(
   payload: ProjectSyncPayload
@@ -1339,7 +1674,11 @@ export async function pushAllDataToSupabase(
     };
   }
 
+  const projectId = payload.projectId || DEFAULT_PROJECT_ID;
+
   try {
+    // Upload dokumen & gambar base64/data URL ke Supabase Storage terlebih dahulu
+    const resolvedPayload = await resolveMediaPayloadToStorage(payload);
     /**
      * ================================================================
      * 1. MASTER SNAPSHOT (Dengan Retry Otomatis & Toleransi Jaringan)
@@ -1354,13 +1693,13 @@ export async function pushAllDataToSupabase(
           .from('project_snapshots')
           .upsert(
             {
-              id: payload.projectId || DEFAULT_PROJECT_ID,
-              project_id: payload.projectId || DEFAULT_PROJECT_ID,
+              id: projectId,
+              project_id: projectId,
               data: {
-                ...payload,
+                ...resolvedPayload,
                 syncedAt: timestamp,
               },
-              synced_by: payload.syncedBy || 'System',
+              synced_by: resolvedPayload.syncedBy || 'System',
               updated_at: timestamp,
             },
             {
@@ -1403,7 +1742,7 @@ export async function pushAllDataToSupabase(
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ payload }),
+          body: JSON.stringify({ payload: resolvedPayload }),
         });
         if (proxyRes.ok && proxyRes.data) {
           if (proxyRes.data.success) {
@@ -1485,40 +1824,11 @@ export async function pushAllDataToSupabase(
      * 3. DOCUMENTS
      * ================================================================
      */
-    if (payload.documents?.length) {
+    if (resolvedPayload.documents?.length) {
       try {
-        const documentRows = payload.documents.map((d: any) => {
-          const isLargeBase64 =
-            typeof d.fileUrl === 'string' &&
-            d.fileUrl.startsWith('data:') &&
-            d.fileUrl.length > 50000;
-          const cleanRaw = { ...d };
-          if (isLargeBase64) {
-            cleanRaw.fileUrl = '[STORED_IN_SNAPSHOT]';
-          }
-          return {
-            id: d.id,
-            document_number: d.documentNumber,
-            title: d.title,
-            category: d.category,
-            file_type: d.fileType,
-            file_size: d.fileSize,
-            file_url: isLargeBase64
-              ? '[INLINE_BASE64_ATTACHMENT_IN_SNAPSHOT]'
-              : (d.fileUrl || null),
-            status: d.status,
-            version: d.version,
-            upload_date: d.uploadDate,
-            uploaded_by: d.uploadedBy,
-            uploaded_by_role: d.uploadedByRole,
-            description: d.description,
-            confidentiality: d.confidentiality,
-            signatures: d.signatures || d.signatories || [],
-            review_notes: d.reviewNotes || [],
-            raw_data: cleanRaw,
-            updated_at: timestamp,
-          };
-        });
+        const documentRows = resolvedPayload.documents.map((d: any) =>
+          buildDocumentRow(d, projectId, timestamp, true)
+        );
 
         const { error } = await supabase
           .from('project_documents')
@@ -1526,7 +1836,17 @@ export async function pushAllDataToSupabase(
             onConflict: 'id',
           });
 
-        if (error) {
+        if (error && isMissingColumnError(error)) {
+          const legacyRows = resolvedPayload.documents.map((d: any) =>
+            buildDocumentRow(d, projectId, timestamp, false)
+          );
+          const { error: legacyErr } = await supabase
+            .from('project_documents')
+            .upsert(legacyRows, { onConflict: 'id' });
+          if (legacyErr) {
+            console.warn('Peringatan simpan project_documents:', legacyErr.message);
+          }
+        } else if (error) {
           console.warn('Peringatan simpan project_documents:', error.message);
         }
       } catch (err: any) {
@@ -1536,12 +1856,53 @@ export async function pushAllDataToSupabase(
 
     /**
      * ================================================================
+     * 3B. PROJECT PHOTOS (GAMBAR & DOKUMENTASI FOTO)
+     * ================================================================
+     */
+    if (resolvedPayload.photos?.length) {
+      try {
+        const photoRows = resolvedPayload.photos.map((p: any) =>
+          buildPhotoRow(p, projectId, timestamp, true)
+        );
+
+        const { error } = await supabase
+          .from('project_photos')
+          .upsert(photoRows, {
+            onConflict: 'id',
+          });
+
+        if (error && isMissingColumnError(error)) {
+          const legacyPhotoRows = resolvedPayload.photos.map((p: any) =>
+            buildPhotoRow(p, projectId, timestamp, false)
+          );
+          const { error: legacyErr } = await supabase
+            .from('project_photos')
+            .upsert(legacyPhotoRows, { onConflict: 'id' });
+          if (legacyErr) {
+            console.warn('Peringatan simpan project_photos:', legacyErr.message);
+          }
+        } else if (error) {
+          if (isMissingTableError(error)) {
+            console.warn(
+              'Peringatan simpan project_photos: tabel belum tersedia. Jalankan supabase_documents_and_images.sql di Supabase SQL Editor.'
+            );
+          } else {
+            console.warn('Peringatan simpan project_photos:', error.message);
+          }
+        }
+      } catch (err: any) {
+        console.warn('Peringatan simpan project_photos:', err?.message);
+      }
+    }
+
+    /**
+     * ================================================================
      * 4. DAILY LOGS
      * ================================================================
      */
-    if (payload.dailyLogs?.length) {
+    if (resolvedPayload.dailyLogs?.length) {
       try {
-        const rows = payload.dailyLogs.map((r: any) => {
+        const rows = resolvedPayload.dailyLogs.map((r: any) => {
           const cleanRaw = { ...r };
           return {
             id: r.id,
@@ -1766,24 +2127,32 @@ export async function pushAllDataToSupabase(
      */
     if (payload.auditLogs?.length) {
       try {
-        const rows = payload.auditLogs.map((a: any) => ({
-          id: a.id,
-          timestamp: a.timestamp,
-          action: a.action,
-          role: a.role || a.userRole,
-          user_name: a.userName,
-          details: a.details,
-          updated_at: timestamp,
-        }));
+        const seenIds = new Set<string>();
+        const rows = payload.auditLogs
+          .filter((a: any) => {
+            if (!a?.id || seenIds.has(a.id)) return false;
+            seenIds.add(a.id);
+            return true;
+          })
+          .map((a: any) => ({
+            id: a.id,
+            timestamp: a.timestamp || timestamp,
+            action: a.action || 'Aktivitas',
+            role: a.role || a.userRole || null,
+            user_name: a.userName || null,
+            details: a.details || null,
+          }));
 
-        const { error } = await supabase
-          .from('audit_logs')
-          .upsert(rows, {
-            onConflict: 'id',
-          });
+        if (rows.length > 0) {
+          const { error } = await supabase
+            .from('audit_logs')
+            .upsert(rows, {
+              onConflict: 'id',
+            });
 
-        if (error) {
-          console.warn(`Peringatan simpan audit_logs: ${error.message}`);
+          if (error) {
+            console.warn(`Peringatan simpan audit_logs: ${error.message}`);
+          }
         }
       } catch (err: any) {
         console.warn(`Peringatan simpan audit_logs:`, err?.message);
@@ -1992,6 +2361,23 @@ export async function pullAllDataFromSupabase(
       throw documentsErr;
     }
     console.log('[SUPABASE] project_documents loaded:', documentsRows?.length ?? 0);
+
+    // 8B. Load project_photos (opsional jika tabel sudah dijalankan via SQL)
+    let photosRows: any[] = [];
+    const { data: fetchedPhotosRows, error: photosErr } = await supabase
+      .from('project_photos')
+      .select('*');
+
+    if (photosErr) {
+      if (isMissingTableError(photosErr)) {
+        console.warn('[SUPABASE] Tabel project_photos belum tersedia (jalankan supabase_documents_and_images.sql).');
+      } else {
+        console.warn('[SUPABASE] project_photos fetch notice:', photosErr?.message || photosErr);
+      }
+    } else if (Array.isArray(fetchedPhotosRows)) {
+      photosRows = fetchedPhotosRows;
+      console.log('[SUPABASE] project_photos loaded:', photosRows.length);
+    }
 
     // 9. Load project_snapshots (untuk auxiliary items seperti photos, calendarEvents, allocations, dsb.)
     const { data: snapshotRows, error: snapshotErr } = await supabase
@@ -2227,7 +2613,7 @@ export async function pullAllDataFromSupabase(
       };
     }).sort((a, b) => a.termNumber - b.termNumber);
 
-    // 8. Project Documents (14 documents)
+    // 8. Project Documents
     const documents: ProjectDocument[] = (documentsRows || []).map((row: any) => {
       const raw = (row.raw_data || {}) as Partial<ProjectDocument>;
       const docInSnapshot = snapshotAux.documents?.find((d) => d.id === row.id);
@@ -2242,6 +2628,8 @@ export async function pullAllDataFromSupabase(
         resolvedFileUrl = undefined;
       }
 
+      const parsedStorage = parseSupabaseStorageLocation(resolvedFileUrl);
+
       return {
         id: String(row.id || raw.id),
         title: String(raw.title || row.title || ''),
@@ -2249,15 +2637,20 @@ export async function pullAllDataFromSupabase(
         category: (raw.category || row.category || 'other') as DocumentCategory,
         fileType: (raw.fileType || row.file_type || 'pdf') as any,
         fileSize: String(raw.fileSize || row.file_size || '1.0 MB'),
-        fileName: String(raw.fileName || `${row.title || 'Dokumen'}.${row.file_type || 'pdf'}`),
+        fileName: String(row.file_name || raw.fileName || `${row.title || 'Dokumen'}.${row.file_type || 'pdf'}`),
         fileUrl: resolvedFileUrl || undefined,
-        uploadDate: String(raw.uploadDate || row.upload_date || '2026-09-01'),
+        storageBucket: row.storage_bucket || raw.storageBucket || parsedStorage?.bucket || undefined,
+        storagePath: row.storage_path || raw.storagePath || parsedStorage?.storagePath || undefined,
+        mimeType: row.mime_type || raw.mimeType || undefined,
+        uploadDate: String(raw.uploadDate || row.upload_date || OFFICIAL_START_DATE),
         uploadedBy: String(raw.uploadedBy || row.uploaded_by || 'Admin'),
         uploadedByRole: (raw.uploadedByRole || row.uploaded_by_role || 'Kontraktor') as any,
         version: String(raw.version || row.version || 'v1.0'),
         status: (raw.status || row.status || 'Approved') as any,
         description: String(raw.description || row.description || ''),
-        tags: Array.isArray(raw.tags) ? raw.tags : [],
+        tags: Array.isArray(row.tags) && row.tags.length > 0
+          ? row.tags
+          : (Array.isArray(raw.tags) ? raw.tags : []),
         confidentiality: (raw.confidentiality || row.confidentiality || 'Internal Tim Proyek') as any,
         reviewNotes: Array.isArray(raw.reviewNotes) ? raw.reviewNotes : [],
         signatories: Array.isArray(row.signatures) && row.signatures.length > 0
@@ -2265,6 +2658,48 @@ export async function pullAllDataFromSupabase(
           : (Array.isArray(raw.signatories) ? raw.signatories : []),
       };
     });
+
+    // 8B. Project Photos (prioritaskan tabel public.project_photos, gabungkan sisa dari snapshot)
+    const tablePhotoMap = new Map<string, PhotoItem>();
+    for (const row of photosRows) {
+      const raw = (row.raw_data || {}) as Partial<PhotoItem>;
+      const snapPhoto = snapshotAux.photos?.find((p) => p.id === row.id);
+      let resolvedUrl = row.url;
+      if (!resolvedUrl || (typeof resolvedUrl === 'string' && resolvedUrl.startsWith('['))) {
+        resolvedUrl = raw.url;
+      }
+      if (!resolvedUrl || (typeof resolvedUrl === 'string' && resolvedUrl.startsWith('['))) {
+        resolvedUrl = snapPhoto?.url;
+      }
+      if (typeof resolvedUrl === 'string' && resolvedUrl.startsWith('[')) {
+        resolvedUrl = '';
+      }
+      if (!resolvedUrl) continue;
+      const parsedStorage = parseSupabaseStorageLocation(resolvedUrl);
+      const item: PhotoItem = {
+        id: String(row.id || raw.id),
+        date: String(row.date || raw.date || OFFICIAL_START_DATE),
+        category: (row.category || raw.category || 'Progress Hari Ini') as any,
+        title: String(row.title || raw.title || 'Dokumentasi Proyek'),
+        url: resolvedUrl,
+        uploadedBy: String(row.uploaded_by || raw.uploadedBy || 'Admin'),
+        notes: String(row.notes ?? raw.notes ?? ''),
+        storageBucket: row.storage_bucket || raw.storageBucket || parsedStorage?.bucket || undefined,
+        storagePath: row.storage_path || raw.storagePath || parsedStorage?.storagePath || undefined,
+        mimeType: row.mime_type || raw.mimeType || undefined,
+        fileSize: row.file_size || raw.fileSize || undefined,
+        dailyLogId: row.daily_log_id || raw.dailyLogId || undefined,
+      };
+      tablePhotoMap.set(item.id, item);
+    }
+    for (const snapPhoto of snapshotAux.photos || []) {
+      if (snapPhoto?.id && !tablePhotoMap.has(snapPhoto.id)) {
+        tablePhotoMap.set(snapPhoto.id, snapPhoto);
+      }
+    }
+    const mergedPhotos = Array.from(tablePhotoMap.values()).sort((a, b) =>
+      String(b.date || '').localeCompare(String(a.date || ''))
+    );
 
     const payload: ProjectSyncPayload = {
       projectId: resolvedProjectId,
@@ -2276,8 +2711,8 @@ export async function pullAllDataFromSupabase(
       materials,
       paymentTerms,
       documents,
+      photos: mergedPhotos,
       // Auxiliary items dari snapshot / state
-      photos: snapshotAux.photos || [],
       allocations: snapshotAux.allocations || [],
       auditLogs: snapshotAux.auditLogs || [],
       calendarEvents: snapshotAux.calendarEvents || [],
@@ -2335,12 +2770,22 @@ export async function deleteWorkItemFromSupabase(id: string): Promise<boolean> {
 }
 
 /**
- * Hapus Dokumen langsung dari Supabase
+ * Hapus Dokumen (dan file di Supabase Storage bila ada) langsung dari Supabase
  */
-export async function deleteDocumentFromSupabase(id: string): Promise<boolean> {
+export async function deleteDocumentFromSupabase(
+  id: string,
+  options?: { fileUrl?: string; storageBucket?: string; storagePath?: string }
+): Promise<boolean> {
   const supabase = getSupabase();
   if (!supabase) return false;
   try {
+    const parsedLoc = parseSupabaseStorageLocation(options?.fileUrl);
+    const bucket = options?.storageBucket || parsedLoc?.bucket;
+    const storagePath = options?.storagePath || parsedLoc?.storagePath;
+    if (bucket && storagePath) {
+      await deleteFromSupabaseStorage(bucket, storagePath);
+    }
+
     const { error } = await supabase.from('project_documents').delete().eq('id', id);
     if (error) {
       console.warn('[SUPABASE] project_documents delete notice:', error);
@@ -2350,6 +2795,38 @@ export async function deleteDocumentFromSupabase(id: string): Promise<boolean> {
     return true;
   } catch (err) {
     console.warn('[SUPABASE] project_documents delete unexpected notice:', err);
+    return false;
+  }
+}
+
+/**
+ * Hapus Foto (dan file di Supabase Storage bila ada) langsung dari Supabase
+ */
+export async function deletePhotoFromSupabase(
+  id: string,
+  options?: { url?: string; storageBucket?: string; storagePath?: string }
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  try {
+    const parsedLoc = parseSupabaseStorageLocation(options?.url);
+    const bucket = options?.storageBucket || parsedLoc?.bucket;
+    const storagePath = options?.storagePath || parsedLoc?.storagePath;
+    if (bucket && storagePath) {
+      await deleteFromSupabaseStorage(bucket, storagePath);
+    }
+
+    const { error } = await supabase.from('project_photos').delete().eq('id', id);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] project_photos delete notice:', error);
+      }
+      return false;
+    }
+    console.log('[SUPABASE] project_photos deleted:', id);
+    return true;
+  } catch (err) {
+    console.warn('[SUPABASE] project_photos delete unexpected notice:', err);
     return false;
   }
 }
@@ -2434,6 +2911,17 @@ export function subscribeToSupabaseRealtime(
           event: '*',
           schema: 'public',
           table: 'project_documents',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'project_photos',
         },
         (payload) => {
           onUpdate(payload);
