@@ -48,7 +48,7 @@ export function isDataUrl(value?: string | null): value is string {
   return typeof value === 'string' && value.startsWith('data:');
 }
 
-export function isSupabaseStorageUrl(value?: string | null): value is string {
+export function isSupabaseStorageUrl(value?: string | null): boolean {
   return (
     typeof value === 'string' &&
     value.includes('/storage/v1/object/public/')

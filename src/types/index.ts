@@ -663,5 +663,6 @@ export interface ContractorTransaction {
   approvedBy: string;
   status: 'Terverifikasi' | 'Menunggu Verifikasi' | 'Draf';
   notes?: string;
+  poId?: string; // Relasi opsional ke public.purchase_orders(id)
 }
 

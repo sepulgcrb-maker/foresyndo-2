@@ -20,17 +20,20 @@ import {
   CheckCircle2,
   Sparkles,
   Download,
+  Pencil,
+  HardDrive,
 } from 'lucide-react';
 import { ProgressCameraModal } from './ProgressCameraModal';
 import { PhotoPreviewModal } from './PhotoPreviewModal';
 import { SafeImage } from '../common/SafeImage';
 import { INITIAL_PROJECT_INFO } from '../../data/initialData';
 import { generateDailyLogsPDF } from '../../utils/exportEngine';
-import { showToast } from '../common/AppDialogHost';
+import { showToast, confirmAction } from '../common/AppDialogHost';
 import {
   IMAGES_BUCKET,
   uploadFileToSupabaseStorage,
   uploadDataUrlToSupabaseStorage,
+  isSupabaseStorageUrl,
 } from '../../lib/supabaseStorage';
 
 interface DailyMonitoringProps {
@@ -40,6 +43,8 @@ interface DailyMonitoringProps {
   permissions?: RolePermissions;
   activeUserName?: string;
   onAddDailyLog: (log: Omit<DailyLog, 'id'>) => void;
+  onUpdateDailyLog?: (log: DailyLog) => void;
+  onDeleteDailyLog?: (id: string) => void;
 }
 
 export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
@@ -49,6 +54,8 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
   permissions,
   activeUserName,
   onAddDailyLog,
+  onUpdateDailyLog,
+  onDeleteDailyLog,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
@@ -92,6 +99,7 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [editingLog, setEditingLog] = useState<DailyLog | null>(null);
 
   // Allow Kontraktor, Konsultan Pengawas, Owner, and internal roles to input daily logs
   const canInput =
@@ -102,6 +110,75 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
       userRole === 'Site Manager' ||
       userRole === 'Direktur' ||
       userRole === 'Admin');
+
+  const isPrivilegedRole =
+    userRole === 'Owner' ||
+    userRole === 'Direktur' ||
+    userRole === 'Konsultan' ||
+    userRole === 'Admin';
+
+  const canManageLog = (log: DailyLog): boolean => {
+    if (!canInput) return false;
+    if (isPrivilegedRole) return true;
+    const creator = (log.createdBy || '').toLowerCase();
+    const active = (activeUserName || '').toLowerCase();
+    const roleLower = userRole.toLowerCase();
+    return (
+      (active && creator.includes(active)) ||
+      creator.includes(roleLower) ||
+      creator.includes('kontraktor') ||
+      creator.includes('site manager')
+    );
+  };
+
+  const resetLogForm = () => {
+    setEditingLog(null);
+    setPhotoUrlInput('');
+    setShowUrlInput(false);
+    setNewLog({
+      date: new Date().toISOString().split('T')[0],
+      weather: 'Cerah',
+      workerCount: 45,
+      mandorName: 'Mandor Suparno',
+      activitySummary: '',
+      volumeDone: '',
+      photos: [],
+      notes: '',
+      createdBy: defaultCreator,
+    });
+  };
+
+  const handleOpenEditLog = (log: DailyLog) => {
+    setEditingLog(log);
+    setNewLog({
+      date: log.date,
+      weather: log.weather,
+      workerCount: log.workerCount,
+      mandorName: log.mandorName,
+      activitySummary: log.activitySummary,
+      volumeDone: log.volumeDone,
+      photos: Array.isArray(log.photos) ? [...log.photos] : [],
+      notes: log.notes || '',
+      createdBy: log.createdBy,
+    });
+    setIsModalOpen(true);
+    fetchJatitujuhWeather();
+  };
+
+  const handleConfirmDeleteLog = async (log: DailyLog) => {
+    if (!onDeleteDailyLog) return;
+    const confirmed = await confirmAction(
+      `Hapus laporan harian tanggal ${log.date} (${log.workerCount} pekerja) dari sistem dan Supabase?`,
+      {
+        title: 'Hapus Laporan Harian',
+        confirmLabel: 'Ya, Hapus Laporan',
+        danger: true,
+      }
+    );
+    if (!confirmed) return;
+    onDeleteDailyLog(log.id);
+    showToast('Laporan harian berhasil dihapus.', 'success');
+  };
 
   // Function to fetch realtime weather from Open-Meteo API for Jatitujuh, Majalengka (-6.6575, 108.2256)
   const fetchJatitujuhWeather = async () => {
@@ -258,21 +335,20 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
       logToSubmit.photos = [photoUrlInput.trim(), ...(logToSubmit.photos || [])];
     }
 
-    onAddDailyLog(logToSubmit);
+    if (editingLog && onUpdateDailyLog) {
+      onUpdateDailyLog({
+        ...editingLog,
+        ...logToSubmit,
+        id: editingLog.id,
+      });
+      showToast('Laporan harian berhasil diperbarui.', 'success');
+    } else {
+      onAddDailyLog(logToSubmit);
+      showToast('Laporan harian baru berhasil disimpan.', 'success');
+    }
+
     setIsModalOpen(false);
-    setPhotoUrlInput('');
-    setShowUrlInput(false);
-    setNewLog({
-      date: new Date().toISOString().split('T')[0],
-      weather: 'Cerah',
-      workerCount: 45,
-      mandorName: 'Mandor Suparno',
-      activitySummary: '',
-      volumeDone: '',
-      photos: [],
-      notes: '',
-      createdBy: defaultCreator,
-    });
+    resetLogForm();
   };
 
   const getWeatherIcon = (weather: WeatherCondition) => {
@@ -326,7 +402,10 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
               </button>
 
               <button
-                onClick={handleOpenModal}
+                onClick={() => {
+                  resetLogForm();
+                  handleOpenModal();
+                }}
                 className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all shrink-0 cursor-pointer"
               >
                 <Plus className="w-4 h-4" /> Input Laporan Harian
@@ -355,9 +434,35 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
                   <Users className="w-3.5 h-3.5" /> {log.workerCount} Pekerja
                 </span>
               </div>
-              <span className="text-xs text-slate-400 font-medium">
-                Penginput: <strong className="text-slate-700 dark:text-slate-300 font-semibold">{log.createdBy}</strong> &bull; Mandor: {log.mandorName}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs text-slate-400 font-medium">
+                  Penginput: <strong className="text-slate-700 dark:text-slate-300 font-semibold">{log.createdBy}</strong> &bull; Mandor: {log.mandorName}
+                </span>
+                {canManageLog(log) && (onUpdateDailyLog || onDeleteDailyLog) && (
+                  <div className="flex items-center gap-1 ml-1">
+                    {onUpdateDailyLog && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditLog(log)}
+                        className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-500 hover:text-amber-500 transition-colors cursor-pointer"
+                        title="Edit Laporan Harian"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {onDeleteDailyLog && (
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmDeleteLog(log)}
+                        className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-500/20 text-slate-500 hover:text-rose-500 transition-colors cursor-pointer"
+                        title="Hapus Laporan Harian"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -418,6 +523,18 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
                           <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
                             <ZoomIn className="w-5 h-5 drop-shadow-md" />
                           </div>
+                          <div className="absolute top-1 right-1">
+                            <span
+                              className={`inline-flex items-center gap-0.5 text-[8px] font-bold px-1.5 py-0.5 rounded-full backdrop-blur-sm border ${
+                                isSupabaseStorageUrl(photoUrl)
+                                  ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                                  : 'bg-amber-500/25 text-amber-200 border-amber-400/40'
+                              }`}
+                            >
+                              {isSupabaseStorageUrl(photoUrl) ? <Cloud className="w-2.5 h-2.5" /> : <HardDrive className="w-2.5 h-2.5" />}
+                              {isSupabaseStorageUrl(photoUrl) ? 'Storage' : 'Lokal'}
+                            </span>
+                          </div>
                           <div className="absolute bottom-1 right-1 bg-black/70 text-white font-mono text-[9px] px-1.5 py-0.5 rounded backdrop-blur-sm">
                             #{pIdx + 1}
                           </div>
@@ -432,11 +549,13 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
         ))}
       </div>
 
-      {/* Modal Input Daily Log */}
+      {/* Modal Input / Edit Daily Log */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl relative">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Input Laporan Harian Proyek</h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
+              {editingLog ? 'Edit Laporan Harian Proyek' : 'Input Laporan Harian Proyek'}
+            </h3>
 
             <form onSubmit={handleSubmit} className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
@@ -681,7 +800,10 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={() => {
+                    setIsModalOpen(false);
+                    resetLogForm();
+                  }}
                   className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-semibold text-slate-700 dark:text-slate-300 transition-colors"
                 >
                   Batal
@@ -690,7 +812,8 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black flex items-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all cursor-pointer"
                 >
-                  <CheckCircle2 className="w-4 h-4" /> Simpan Laporan Harian
+                  <CheckCircle2 className="w-4 h-4" />{' '}
+                  {editingLog ? 'Simpan Perubahan' : 'Simpan Laporan Harian'}
                 </button>
               </div>
             </form>

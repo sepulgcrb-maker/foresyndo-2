@@ -6,6 +6,7 @@ import {
   uploadFileToSupabaseStorage,
   uploadDataUrlToSupabaseStorage,
   formatBytesSize,
+  isSupabaseStorageUrl,
 } from '../../lib/supabaseStorage';
 import {
   Files,
@@ -44,6 +45,8 @@ import {
   Bell,
   BookOpen,
   Image as ImageIcon,
+  Cloud,
+  HardDrive,
 } from 'lucide-react';
 import { DocumentVisualViewer } from './DocumentVisualViewer';
 import { OfficialRKSViewer } from './OfficialRKSViewer';
@@ -1156,7 +1159,30 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                     <RoleBadge role={doc.uploadedByRole} showIcon={false} />
                     <span className="truncate text-slate-300">{doc.uploadedBy}</span>
                   </div>
-                  <div className="shrink-0 text-slate-500 font-mono text-[10px]">{doc.uploadDate}</div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {doc.fileUrl ? (
+                      <span
+                        className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
+                          doc.storagePath || isSupabaseStorageUrl(doc.fileUrl)
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        }`}
+                        title={
+                          doc.storagePath || isSupabaseStorageUrl(doc.fileUrl)
+                            ? 'Berkas tersimpan di Supabase Storage'
+                            : 'Berkas tersimpan lokal / lampiran sementara'
+                        }
+                      >
+                        {doc.storagePath || isSupabaseStorageUrl(doc.fileUrl) ? (
+                          <Cloud className="w-2.5 h-2.5" />
+                        ) : (
+                          <HardDrive className="w-2.5 h-2.5" />
+                        )}
+                        {doc.storagePath || isSupabaseStorageUrl(doc.fileUrl) ? 'Storage' : 'Lokal'}
+                      </span>
+                    ) : null}
+                    <div className="shrink-0 text-slate-500 font-mono text-[10px]">{doc.uploadDate}</div>
+                  </div>
                 </div>
 
                 {/* Actions Grid */}
@@ -1238,7 +1264,25 @@ export const DocumentManagement: React.FC<DocumentManagementProps> = ({
                         {getFileTypeIcon(doc.fileType)}
                         <div>
                           <div className="font-bold text-white font-mono">{doc.documentNumber}</div>
-                          <div className="text-[10px] text-slate-500">{doc.fileSize}</div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="text-[10px] text-slate-500">{doc.fileSize}</span>
+                            {doc.fileUrl && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded-full border ${
+                                  doc.storagePath || isSupabaseStorageUrl(doc.fileUrl)
+                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                }`}
+                              >
+                                {doc.storagePath || isSupabaseStorageUrl(doc.fileUrl) ? (
+                                  <Cloud className="w-2.5 h-2.5" />
+                                ) : (
+                                  <HardDrive className="w-2.5 h-2.5" />
+                                )}
+                                {doc.storagePath || isSupabaseStorageUrl(doc.fileUrl) ? 'Storage' : 'Lokal'}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>

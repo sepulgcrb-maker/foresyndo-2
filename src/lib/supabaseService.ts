@@ -1646,6 +1646,555 @@ export async function upsertPhotoToSupabase(
   }
 }
 
+export interface SupabaseMutationResult {
+  success: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface ProcurementRealtimeBundle {
+  suppliers?: SupplierPartner[];
+  purchaseOrders?: SupplierPurchaseOrder[];
+  contractorTransactions?: ContractorTransaction[];
+  fetchedAt: string;
+}
+
+export function recomputeSupplierStats(
+  suppliers: SupplierPartner[],
+  purchaseOrders: SupplierPurchaseOrder[]
+): SupplierPartner[] {
+  const stats = new Map<string, { count: number; spent: number }>();
+  for (const po of purchaseOrders) {
+    if (!po?.supplierId) continue;
+    if ((po.deliveryStatus as string) === 'Dibatalkan') continue;
+    const prev = stats.get(po.supplierId) || { count: 0, spent: 0 };
+    stats.set(po.supplierId, {
+      count: prev.count + 1,
+      spent: prev.spent + Number(po.totalAmount || 0),
+    });
+  }
+
+  return suppliers.map((s) => {
+    const agg = stats.get(s.id);
+    return {
+      ...s,
+      totalOrdersCount: agg ? agg.count : 0,
+      totalSpent: agg ? agg.spent : 0,
+    };
+  });
+}
+
+function mapSupplierRow(row: any): SupplierPartner {
+  const raw = (row.raw_data || {}) as Partial<SupplierPartner>;
+  return {
+    id: String(row.id || raw.id),
+    name: String(row.name || raw.name || ''),
+    category: (row.category || raw.category || 'Beton & Semen') as any,
+    picName: String(row.pic_name || raw.picName || ''),
+    phone: String(row.phone || raw.phone || ''),
+    whatsapp: row.whatsapp || raw.whatsapp || undefined,
+    email: row.email || raw.email || undefined,
+    address: String(row.address || raw.address || ''),
+    city: String(row.city || raw.city || ''),
+    bankName: row.bank_name || raw.bankName || undefined,
+    bankAccountNumber: row.bank_account_number || raw.bankAccountNumber || undefined,
+    bankAccountHolder: row.bank_account_holder || raw.bankAccountHolder || undefined,
+    npwp: row.npwp || raw.npwp || undefined,
+    top: String(row.top || raw.top || 'NET 14 Hari'),
+    rating: Number(row.rating ?? raw.rating ?? 5),
+    status: (row.status || raw.status || 'Aktif') as any,
+    notes: row.notes ?? raw.notes ?? undefined,
+    totalOrdersCount: Number(row.total_orders_count ?? raw.totalOrdersCount ?? 0),
+    totalSpent: Number(row.total_spent ?? raw.totalSpent ?? 0),
+  };
+}
+
+function mapPurchaseOrderRow(row: any): SupplierPurchaseOrder {
+  const raw = (row.raw_data || {}) as Partial<SupplierPurchaseOrder>;
+  return {
+    id: String(row.id || raw.id),
+    poNumber: String(row.po_number || raw.poNumber || row.id),
+    supplierId: String(row.supplier_id || raw.supplierId || ''),
+    supplierName: String(row.supplier_name || raw.supplierName || ''),
+    date: String(row.date || raw.date || OFFICIAL_START_DATE),
+    deliveryDate: row.delivery_date || raw.deliveryDate || undefined,
+    materialItem: String(row.material_item || raw.materialItem || ''),
+    quantity: Number(row.quantity ?? raw.quantity ?? 0),
+    unit: String(row.unit || raw.unit || ''),
+    unitPrice: Number(row.unit_price ?? raw.unitPrice ?? 0),
+    totalAmount: Number(row.total_amount ?? raw.totalAmount ?? 0),
+    paymentStatus: (row.payment_status || raw.paymentStatus || 'Belum Lunas') as any,
+    deliveryStatus: (row.delivery_status || raw.deliveryStatus || 'Draft') as any,
+    deliveryOrderRef: row.delivery_order_ref || raw.deliveryOrderRef || undefined,
+    notes: row.notes ?? raw.notes ?? undefined,
+    signedBy: String(row.signed_by || raw.signedBy || 'EKO YULIANTO'),
+  };
+}
+
+function mapContractorTransactionRow(row: any): ContractorTransaction {
+  const raw = (row.raw_data || {}) as Partial<ContractorTransaction>;
+  return {
+    id: String(row.id || raw.id),
+    transactionNumber: String(row.transaction_number || raw.transactionNumber || row.id),
+    date: String(row.date || raw.date || OFFICIAL_START_DATE),
+    type: (row.type || raw.type || 'Pengeluaran') as any,
+    category: (row.category || raw.category || 'Operasional Lapangan & Site Office') as any,
+    description: String(row.description || raw.description || ''),
+    amount: Number(row.amount ?? raw.amount ?? 0),
+    paymentMethod: (row.payment_method || raw.paymentMethod || 'Transfer Bank') as any,
+    recipientOrPayer: String(row.recipient_or_payer || raw.recipientOrPayer || ''),
+    receiptRef: row.receipt_ref || raw.receiptRef || undefined,
+    approvedBy: String(row.approved_by || raw.approvedBy || 'EKO YULIANTO'),
+    status: (row.status || raw.status || 'Terverifikasi') as any,
+    notes: row.notes ?? raw.notes ?? undefined,
+    poId: row.po_id || raw.poId || undefined,
+  };
+}
+
+function buildSupplierRow(s: SupplierPartner, projectId: string, timestamp: string) {
+  return {
+    id: s.id,
+    project_id: projectId,
+    name: s.name || '',
+    category: s.category || 'Beton & Semen',
+    pic_name: s.picName || '',
+    phone: s.phone || '',
+    whatsapp: s.whatsapp || null,
+    email: s.email || null,
+    address: s.address || '',
+    city: s.city || '',
+    bank_name: s.bankName || null,
+    bank_account_number: s.bankAccountNumber || null,
+    bank_account_holder: s.bankAccountHolder || null,
+    npwp: s.npwp || null,
+    top: s.top || 'NET 14 Hari',
+    rating: Math.min(5, Math.max(1, Number(s.rating || 5))),
+    status: s.status || 'Aktif',
+    notes: s.notes || null,
+    total_orders_count: Math.max(0, Number(s.totalOrdersCount || 0)),
+    total_spent: Math.max(0, Number(s.totalSpent || 0)),
+    raw_data: s,
+    updated_at: timestamp,
+  };
+}
+
+function buildPurchaseOrderRow(po: SupplierPurchaseOrder, projectId: string, timestamp: string) {
+  return {
+    id: po.id,
+    po_number: po.poNumber || po.id,
+    project_id: projectId,
+    supplier_id: po.supplierId,
+    supplier_name: po.supplierName || '',
+    date: po.date || OFFICIAL_START_DATE,
+    delivery_date: po.deliveryDate || null,
+    material_item: po.materialItem || '',
+    quantity: Math.max(0.01, Number(po.quantity || 1)),
+    unit: po.unit || 'unit',
+    unit_price: Math.max(0, Number(po.unitPrice || 0)),
+    total_amount: Math.max(0, Number(po.totalAmount || 0)),
+    payment_status: po.paymentStatus || 'Belum Lunas',
+    delivery_status: po.deliveryStatus || 'Draft',
+    delivery_order_ref: po.deliveryOrderRef || null,
+    notes: po.notes || null,
+    signed_by: po.signedBy || 'EKO YULIANTO',
+    raw_data: po,
+    updated_at: timestamp,
+  };
+}
+
+function buildContractorTransactionRow(
+  trx: ContractorTransaction,
+  projectId: string,
+  timestamp: string,
+  includePoId = true,
+  validPoIds?: Set<string>
+) {
+  const safePoId =
+    trx.poId && (!validPoIds || validPoIds.has(trx.poId)) ? trx.poId : null;
+  const baseRow = {
+    id: trx.id,
+    transaction_number: trx.transactionNumber || trx.id,
+    project_id: projectId,
+    date: trx.date || OFFICIAL_START_DATE,
+    type: trx.type || 'Pengeluaran',
+    category: trx.category || 'Operasional Lapangan & Site Office',
+    description: trx.description || '',
+    amount: Math.max(0, Number(trx.amount || 0)),
+    payment_method: trx.paymentMethod || 'Transfer Bank',
+    recipient_or_payer: trx.recipientOrPayer || '',
+    receipt_ref: trx.receiptRef || null,
+    approved_by: trx.approvedBy || 'EKO YULIANTO',
+    status: trx.status || 'Terverifikasi',
+    notes: trx.notes || null,
+    raw_data: safePoId ? { ...trx, poId: safePoId } : { ...trx, poId: undefined },
+    updated_at: timestamp,
+  };
+  if (includePoId) {
+    return {
+      ...baseRow,
+      po_id: safePoId,
+    };
+  }
+  return baseRow;
+}
+
+function dedupeUniqueRows<T extends Record<string, any>>(
+  rows: T[],
+  uniqueKey: keyof T
+): T[] {
+  const seenIds = new Set<string>();
+  const seenUnique = new Set<string>();
+  const result: T[] = [];
+  for (const row of rows) {
+    const idVal = String(row.id || '');
+    const uniqVal = String(row[uniqueKey] || '');
+    if (!idVal || seenIds.has(idVal)) continue;
+    seenIds.add(idVal);
+    if (uniqVal && seenUnique.has(uniqVal)) {
+      result.push({
+        ...row,
+        [uniqueKey]: `${uniqVal}-${idVal.slice(-4)}`,
+      });
+    } else {
+      if (uniqVal) seenUnique.add(uniqVal);
+      result.push(row);
+    }
+  }
+  return result;
+}
+
+function buildDocumentSignatureRows(doc: ProjectDocument, projectId: string) {
+  const sigs = Array.isArray(doc.signatories) ? doc.signatories : [];
+  return sigs
+    .filter((s) => s && s.signed && s.name)
+    .map((s) => {
+      const roleKey = String(s.role || 'Kontraktor').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      const docKey = String(doc.id || doc.documentNumber || 'DOC').replace(/[^A-Za-z0-9_-]/g, '');
+      const sigId = `QR-${docKey}-${roleKey}`;
+      const signedAt = s.signedAt || doc.uploadDate || OFFICIAL_START_DATE;
+      const qrPayload = `FORESYNDO-TTD|DOK:${doc.documentNumber || doc.id}|PERAN:${s.role}|NAMA:${s.name}|TGL:${signedAt}|ID:${sigId}`;
+      return {
+        id: sigId,
+        project_id: projectId,
+        document_id: doc.id,
+        doc_ref: doc.documentNumber || doc.id,
+        role_label: String(s.role),
+        signer_name: s.name,
+        signed_at: signedAt,
+        qr_payload: qrPayload,
+        is_valid: true,
+      };
+    });
+}
+
+export async function recordDocumentRevisionToSupabase(
+  doc: ProjectDocument,
+  changeSummary: string,
+  uploadedBy: string,
+  uploadedByRole: string,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  try {
+    const revId = `REV-${doc.id}-${Date.now()}`;
+    const parsedLoc = parseSupabaseStorageLocation(doc.fileUrl);
+    const { error } = await supabase.from('document_revisions').insert({
+      id: revId,
+      document_id: doc.id,
+      project_id: projectId,
+      version: doc.version || 'v1.0',
+      file_name: doc.fileName || null,
+      file_url: doc.fileUrl && !doc.fileUrl.startsWith('data:') ? doc.fileUrl : null,
+      storage_bucket: doc.storageBucket || parsedLoc?.bucket || DOCUMENTS_BUCKET,
+      storage_path: doc.storagePath || parsedLoc?.storagePath || null,
+      file_size: doc.fileSize || null,
+      change_summary: changeSummary || `Pembaruan status ${doc.status}`,
+      uploaded_by: uploadedBy || doc.uploadedBy || 'Admin',
+      uploaded_by_role: uploadedByRole || doc.uploadedByRole || 'Kontraktor',
+    });
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] document_revisions insert notice:', error.message);
+      }
+      return false;
+    }
+    return true;
+  } catch (err: any) {
+    console.warn('[SUPABASE] document_revisions insert error:', err?.message || err);
+    return false;
+  }
+}
+
+export async function syncDocumentSignaturesToSupabase(
+  doc: ProjectDocument,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  const rows = buildDocumentSignatureRows(doc, projectId);
+  if (rows.length === 0) return true;
+  try {
+    const { error } = await supabase
+      .from('document_signatures')
+      .upsert(rows, { onConflict: 'id' });
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] document_signatures upsert notice:', error.message);
+      }
+      return false;
+    }
+    return true;
+  } catch (err: any) {
+    console.warn('[SUPABASE] document_signatures upsert error:', err?.message || err);
+    return false;
+  }
+}
+
+export async function upsertDailyLogToSupabase(
+  log: DailyLog
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  const timestamp = new Date().toISOString();
+  try {
+    const { error } = await supabase.from('daily_logs').upsert(
+      {
+        id: log.id,
+        date: log.date,
+        weather: log.weather,
+        worker_count: log.workerCount,
+        mandor_name: log.mandorName,
+        activity_summary: log.activitySummary,
+        volume_done: log.volumeDone,
+        photos: log.photos || [],
+        notes: log.notes,
+        created_by: log.createdBy,
+        raw_data: log,
+        updated_at: timestamp,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      console.warn('[SUPABASE] daily_logs upsert notice:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err: any) {
+    console.warn('[SUPABASE] daily_logs upsert error:', err?.message || err);
+    return false;
+  }
+}
+
+export async function upsertSupplierToSupabase(
+  supplier: SupplierPartner,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  try {
+    const { error } = await supabase
+      .from('supplier_partners')
+      .upsert(buildSupplierRow(supplier, projectId, new Date().toISOString()), { onConflict: 'id' });
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] supplier_partners upsert notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] supplier_partners upsert error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+export async function deleteSupplierFromSupabase(id: string): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  try {
+    const { error } = await supabase.from('supplier_partners').delete().eq('id', id);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] supplier_partners delete notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] supplier_partners delete error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+export async function upsertPurchaseOrderToSupabase(
+  po: SupplierPurchaseOrder,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  try {
+    const { error } = await supabase
+      .from('purchase_orders')
+      .upsert(buildPurchaseOrderRow(po, projectId, new Date().toISOString()), { onConflict: 'id' });
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] purchase_orders upsert notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] purchase_orders upsert error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+export async function deletePurchaseOrderFromSupabase(id: string): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  try {
+    const { error } = await supabase.from('purchase_orders').delete().eq('id', id);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] purchase_orders delete notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] purchase_orders delete error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+export async function upsertContractorTransactionToSupabase(
+  trx: ContractorTransaction,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  const timestamp = new Date().toISOString();
+  try {
+    const { error } = await supabase
+      .from('contractor_transactions')
+      .upsert(buildContractorTransactionRow(trx, projectId, timestamp, true), { onConflict: 'id' });
+
+    if (error && isMissingColumnError(error)) {
+      // Fallback jika kolom po_id belum ditambahkan di database lama
+      const { error: legacyErr } = await supabase
+        .from('contractor_transactions')
+        .upsert(buildContractorTransactionRow(trx, projectId, timestamp, false), { onConflict: 'id' });
+      if (legacyErr) {
+        console.warn('[SUPABASE] contractor_transactions legacy upsert notice:', legacyErr.message);
+        return { success: false, errorCode: legacyErr.code, errorMessage: legacyErr.message };
+      }
+      return { success: true };
+    }
+
+    if (error) {
+      // Jika FK po_id gagal karena PO belum tersimpan, coba simpan tanpa po_id dulu
+      if (error.code === '23503' && trx.poId) {
+        const { error: retryErr } = await supabase
+          .from('contractor_transactions')
+          .upsert(
+            buildContractorTransactionRow({ ...trx, poId: undefined }, projectId, timestamp, true),
+            { onConflict: 'id' }
+          );
+        if (!retryErr) {
+          console.warn('[SUPABASE] contractor_transactions saved without po_id (PO belum ada di DB):', trx.poId);
+          return { success: true };
+        }
+      }
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] contractor_transactions upsert notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] contractor_transactions upsert error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+export async function deleteContractorTransactionFromSupabase(
+  id: string
+): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  try {
+    const { error } = await supabase.from('contractor_transactions').delete().eq('id', id);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] contractor_transactions delete notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] contractor_transactions delete error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+/**
+ * Targeted real-time pull khusus tabel pengadaan (supplier_partners, purchase_orders, contractor_transactions)
+ * agar sinkronisasi lintas tab/perangkat instan tanpa menarik ulang seluruh data proyek.
+ */
+export async function pullProcurementRealtimeBundle(
+  projectId = DEFAULT_PROJECT_ID
+): Promise<ProcurementRealtimeBundle | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+
+  try {
+    const [supRes, poRes, trxRes] = await Promise.all([
+      supabase.from('supplier_partners').select('*').eq('project_id', projectId),
+      supabase.from('purchase_orders').select('*').eq('project_id', projectId),
+      supabase.from('contractor_transactions').select('*').eq('project_id', projectId),
+    ]);
+
+    const suppliers =
+      !supRes.error && Array.isArray(supRes.data)
+        ? supRes.data.map(mapSupplierRow)
+        : undefined;
+    const purchaseOrders =
+      !poRes.error && Array.isArray(poRes.data)
+        ? poRes.data
+            .map(mapPurchaseOrderRow)
+            .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+        : undefined;
+    const contractorTransactions =
+      !trxRes.error && Array.isArray(trxRes.data)
+        ? trxRes.data
+            .map(mapContractorTransactionRow)
+            .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+        : undefined;
+
+    if (
+      suppliers === undefined &&
+      purchaseOrders === undefined &&
+      contractorTransactions === undefined
+    ) {
+      return null;
+    }
+
+    return {
+      suppliers:
+        suppliers && purchaseOrders
+          ? recomputeSupplierStats(suppliers, purchaseOrders)
+          : suppliers,
+      purchaseOrders,
+      contractorTransactions,
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (err: any) {
+    console.warn('[SUPABASE] pullProcurementRealtimeBundle notice:', err?.message || err);
+    return null;
+  }
+}
+
 /**
  * Push seluruh state aplikasi langsung ke Supabase (Database + Storage).
  */
@@ -2161,6 +2710,111 @@ export async function pushAllDataToSupabase(
 
     /**
      * ================================================================
+     * 11. SUPPLIER PARTNERS, PURCHASE ORDERS & CONTRACTOR TRANSACTIONS
+     * ================================================================
+     */
+    const validSupplierIds = new Set<string>();
+    const validPoIds = new Set<string>();
+
+    if (resolvedPayload.suppliers?.length) {
+      try {
+        const syncedSuppliers = resolvedPayload.purchaseOrders?.length
+          ? recomputeSupplierStats(resolvedPayload.suppliers, resolvedPayload.purchaseOrders)
+          : resolvedPayload.suppliers;
+        const supRows = dedupeUniqueRows(
+          syncedSuppliers.map((s) => buildSupplierRow(s, projectId, timestamp)),
+          'id'
+        );
+        supRows.forEach((s) => validSupplierIds.add(s.id));
+        const { error } = await supabase
+          .from('supplier_partners')
+          .upsert(supRows, { onConflict: 'id' });
+        if (error && !isMissingTableError(error)) {
+          console.warn('Peringatan simpan supplier_partners:', error.message);
+        }
+      } catch (err: any) {
+        console.warn('Peringatan simpan supplier_partners:', err?.message);
+      }
+    }
+
+    if (resolvedPayload.purchaseOrders?.length) {
+      try {
+        const rawPoRows = resolvedPayload.purchaseOrders
+          .filter((po) => !validSupplierIds.size || validSupplierIds.has(po.supplierId))
+          .map((po) => buildPurchaseOrderRow(po, projectId, timestamp));
+        const poRows = dedupeUniqueRows(rawPoRows, 'po_number');
+        poRows.forEach((p) => validPoIds.add(p.id));
+        if (poRows.length > 0) {
+          const { error } = await supabase
+            .from('purchase_orders')
+            .upsert(poRows, { onConflict: 'id' });
+          if (error && !isMissingTableError(error)) {
+            console.warn('Peringatan simpan purchase_orders:', error.message);
+          }
+        }
+      } catch (err: any) {
+        console.warn('Peringatan simpan purchase_orders:', err?.message);
+      }
+    }
+
+    if (resolvedPayload.contractorTransactions?.length) {
+      try {
+        const trxRows = dedupeUniqueRows(
+          resolvedPayload.contractorTransactions.map((trx) =>
+            buildContractorTransactionRow(trx, projectId, timestamp, true, validPoIds)
+          ),
+          'transaction_number'
+        );
+        const { error } = await supabase
+          .from('contractor_transactions')
+          .upsert(trxRows, { onConflict: 'id' });
+
+        if (error && isMissingColumnError(error)) {
+          const legacyTrxRows = dedupeUniqueRows(
+            resolvedPayload.contractorTransactions.map((trx) =>
+              buildContractorTransactionRow(trx, projectId, timestamp, false, validPoIds)
+            ),
+            'transaction_number'
+          );
+          const { error: legacyErr } = await supabase
+            .from('contractor_transactions')
+            .upsert(legacyTrxRows, { onConflict: 'id' });
+          if (legacyErr && !isMissingTableError(legacyErr)) {
+            console.warn('Peringatan simpan contractor_transactions:', legacyErr.message);
+          }
+        } else if (error && !isMissingTableError(error)) {
+          console.warn('Peringatan simpan contractor_transactions:', error.message);
+        }
+      } catch (err: any) {
+        console.warn('Peringatan simpan contractor_transactions:', err?.message);
+      }
+    }
+
+    /**
+     * ================================================================
+     * 12. DOCUMENT SIGNATURES (VERIFIKASI QR)
+     * ================================================================
+     */
+    if (resolvedPayload.documents?.length) {
+      try {
+        const sigRows = resolvedPayload.documents.flatMap((d) =>
+          buildDocumentSignatureRows(d, projectId)
+        );
+        if (sigRows.length > 0) {
+          const { error } = await supabase
+            .from('document_signatures')
+            .upsert(sigRows, { onConflict: 'id' });
+          if (error && !isMissingTableError(error)) {
+            console.warn('Peringatan simpan document_signatures:', error.message);
+          }
+        }
+      } catch (err: any) {
+        console.warn('Peringatan simpan document_signatures:', err?.message);
+      }
+    }
+
+    /**
+     * ================================================================
      * SUCCESS
      * ================================================================
      */
@@ -2379,6 +3033,41 @@ export async function pullAllDataFromSupabase(
       console.log('[SUPABASE] project_photos loaded:', photosRows.length);
     }
 
+    // 8C. Load supplier_partners, purchase_orders, contractor_transactions (opsional jika tabel sudah dijalankan)
+    let supplierRows: any[] = [];
+    let poRows: any[] = [];
+    let trxRows: any[] = [];
+
+    const [supRes, poRes, trxRes] = await Promise.all([
+      supabase.from('supplier_partners').select('*'),
+      supabase.from('purchase_orders').select('*'),
+      supabase.from('contractor_transactions').select('*'),
+    ]);
+
+    if (supRes.error) {
+      if (!isMissingTableError(supRes.error)) {
+        console.warn('[SUPABASE] supplier_partners fetch notice:', supRes.error.message);
+      }
+    } else if (Array.isArray(supRes.data)) {
+      supplierRows = supRes.data;
+    }
+
+    if (poRes.error) {
+      if (!isMissingTableError(poRes.error)) {
+        console.warn('[SUPABASE] purchase_orders fetch notice:', poRes.error.message);
+      }
+    } else if (Array.isArray(poRes.data)) {
+      poRows = poRes.data;
+    }
+
+    if (trxRes.error) {
+      if (!isMissingTableError(trxRes.error)) {
+        console.warn('[SUPABASE] contractor_transactions fetch notice:', trxRes.error.message);
+      }
+    } else if (Array.isArray(trxRes.data)) {
+      trxRows = trxRes.data;
+    }
+
     // 9. Load project_snapshots (untuk auxiliary items seperti photos, calendarEvents, allocations, dsb.)
     const { data: snapshotRows, error: snapshotErr } = await supabase
       .from('project_snapshots')
@@ -2534,7 +3223,7 @@ export async function pullAllDataFromSupabase(
         condition: (raw.condition || row.condition || 'Baik') as any,
         operator: String(raw.operator || row.operator || ''),
         workHoursHM: Number(raw.workHoursHM ?? row.total_working_hours ?? 0),
-        lastMaintenance: String(raw.lastMaintenance || '2026-08-30'),
+        lastMaintenance: String(raw.lastMaintenance || OFFICIAL_START_DATE),
         notes: String(raw.notes || row.location || ''),
       };
     });
@@ -2550,7 +3239,7 @@ export async function pullAllDataFromSupabase(
         unit: String(row.unit || raw.unit || ''),
         pricePerUnit: Number(raw.pricePerUnit || 0),
         supplier: String(row.supplier || raw.supplier || ''),
-        arrivalDate: String(raw.arrivalDate || row.last_updated || '2026-09-01'),
+        arrivalDate: String(raw.arrivalDate || row.last_updated || OFFICIAL_START_DATE),
         usageDate: raw.usageDate,
         stockRemaining: Number(row.stock ?? raw.stockRemaining ?? 0),
         minAlertStock: Number(row.min_threshold ?? raw.minAlertStock ?? 0),
@@ -2701,6 +3390,31 @@ export async function pullAllDataFromSupabase(
       String(b.date || '').localeCompare(String(a.date || ''))
     );
 
+    // 8C. Suppliers, PO, Contractor Transactions (utamakan tabel SQL langsung bila query sukses)
+    const rawMergedSuppliers: SupplierPartner[] | undefined =
+      !supRes.error && (supplierRows.length > 0 || !snapshotAux.suppliers?.length)
+        ? supplierRows.map(mapSupplierRow)
+        : snapshotAux.suppliers;
+
+    const mergedPurchaseOrders: SupplierPurchaseOrder[] | undefined =
+      !poRes.error && (poRows.length > 0 || !snapshotAux.purchaseOrders?.length)
+        ? poRows
+            .map(mapPurchaseOrderRow)
+            .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+        : snapshotAux.purchaseOrders;
+
+    const mergedSuppliers: SupplierPartner[] | undefined =
+      rawMergedSuppliers && mergedPurchaseOrders
+        ? recomputeSupplierStats(rawMergedSuppliers, mergedPurchaseOrders)
+        : rawMergedSuppliers;
+
+    const mergedTransactions: ContractorTransaction[] | undefined =
+      !trxRes.error && (trxRows.length > 0 || !snapshotAux.contractorTransactions?.length)
+        ? trxRows
+            .map(mapContractorTransactionRow)
+            .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+        : snapshotAux.contractorTransactions;
+
     const payload: ProjectSyncPayload = {
       projectId: resolvedProjectId,
       projectInfo,
@@ -2718,9 +3432,9 @@ export async function pullAllDataFromSupabase(
       calendarEvents: snapshotAux.calendarEvents || [],
       notifications: snapshotAux.notifications || [],
       customCategories: snapshotAux.customCategories || [],
-      suppliers: snapshotAux.suppliers,
-      purchaseOrders: snapshotAux.purchaseOrders,
-      contractorTransactions: snapshotAux.contractorTransactions,
+      suppliers: mergedSuppliers,
+      purchaseOrders: mergedPurchaseOrders,
+      contractorTransactions: mergedTransactions,
       userNames: snapshotAux.userNames,
       rolePins: snapshotAux.rolePins,
       stakeholderProfiles: snapshotAux.stakeholderProfiles,
@@ -2999,6 +3713,61 @@ export function subscribeToSupabaseRealtime(
           event: '*',
           schema: 'public',
           table: 'audit_logs',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'supplier_partners',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'purchase_orders',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'contractor_transactions',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'document_revisions',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'document_signatures',
         },
         (payload) => {
           onUpdate(payload);

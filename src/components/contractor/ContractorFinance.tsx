@@ -27,11 +27,14 @@ import {
   HardHat,
   ChevronRight,
   Printer,
+  Edit2,
+  Link2,
 } from 'lucide-react';
 import {
   ContractorTransaction,
   ContractorTransactionType,
   ContractorExpenseCategory,
+  SupplierPurchaseOrder,
   ProjectInfo,
   PaymentTerm,
   UserRole,
@@ -43,6 +46,7 @@ interface ContractorFinanceProps {
   project: ProjectInfo;
   transactions: ContractorTransaction[];
   paymentTerms: PaymentTerm[];
+  purchaseOrders?: SupplierPurchaseOrder[];
   userRole: UserRole;
   activeUserName: string;
   onAddTransaction: (trx: ContractorTransaction) => void;
@@ -67,6 +71,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
   project,
   transactions,
   paymentTerms,
+  purchaseOrders = [],
   userRole,
   activeUserName,
   onAddTransaction,
@@ -80,6 +85,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isTrxModalOpen, setIsTrxModalOpen] = useState(false);
+  const [editingTrx, setEditingTrx] = useState<ContractorTransaction | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<ContractorTransaction | null>(null);
 
   // Form states
@@ -92,6 +98,13 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
   const [trxRecipientOrPayer, setTrxRecipientOrPayer] = useState('');
   const [trxReceiptRef, setTrxReceiptRef] = useState('');
   const [trxNotes, setTrxNotes] = useState('');
+  const [trxPoId, setTrxPoId] = useState<string>('');
+
+  const poMap = useMemo(() => {
+    const map = new Map<string, SupplierPurchaseOrder>();
+    purchaseOrders.forEach((po) => map.set(po.id, po));
+    return map;
+  }, [purchaseOrders]);
 
   // Financial calculations
   const totalInflow = useMemo(() => {
@@ -141,44 +154,94 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
     });
   }, [transactions, filterType, filterCategory, searchQuery]);
 
-  // Submit new transaction
+  const openEditTransaction = (trx: ContractorTransaction) => {
+    setEditingTrx(trx);
+    setTrxType(trx.type);
+    setTrxCategory(trx.category);
+    setTrxDate(trx.date);
+    setTrxDescription(trx.description);
+    setTrxAmount(trx.amount);
+    setTrxPaymentMethod(trx.paymentMethod);
+    setTrxRecipientOrPayer(trx.recipientOrPayer);
+    setTrxReceiptRef(trx.receiptRef || '');
+    setTrxNotes(trx.notes || '');
+    setTrxPoId(trx.poId || '');
+    setIsTrxModalOpen(true);
+  };
+
+  // Submit new or edited transaction
   const handleSaveTransaction = (e: React.FormEvent) => {
     e.preventDefault();
     if (!trxDescription.trim() || trxAmount <= 0) return;
 
-    const now = new Date();
-    const yearMonth = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const seq = transactions.length + 1;
-    const trxNumber = `TRX-BKS/${yearMonth}-${String(seq).padStart(3, '0')}`;
+    const linkedPoId = trxType === 'Pengeluaran' && trxPoId ? trxPoId : undefined;
 
-    const newTrx: ContractorTransaction = {
-      id: `TRX-${Date.now().toString().slice(-4)}`,
-      transactionNumber: trxNumber,
-      date: trxDate,
-      type: trxType,
-      category: trxCategory,
-      description: trxDescription.trim(),
-      amount: Number(trxAmount),
-      paymentMethod: trxPaymentMethod,
-      recipientOrPayer: trxRecipientOrPayer.trim() || 'Internal Lapangan',
-      receiptRef: trxReceiptRef.trim() || `KWT-${Date.now().toString().slice(-6)}`,
-      approvedBy: activeUserName || project.siteManager || 'EKO YULIANTO',
-      status: 'Terverifikasi',
-      notes: trxNotes.trim(),
-    };
+    if (editingTrx) {
+      const updatedTrx: ContractorTransaction = {
+        ...editingTrx,
+        date: trxDate,
+        type: trxType,
+        category: trxCategory,
+        description: trxDescription.trim(),
+        amount: Number(trxAmount),
+        paymentMethod: trxPaymentMethod,
+        recipientOrPayer: trxRecipientOrPayer.trim() || 'Internal Lapangan',
+        receiptRef: trxReceiptRef.trim() || editingTrx.receiptRef,
+        notes: trxNotes.trim(),
+        poId: linkedPoId,
+      };
+      onUpdateTransaction(updatedTrx);
+      onAddAuditLog?.(
+        'UPDATE_TRANSACTION',
+        `Memperbarui ${trxType} proyek ${updatedTrx.transactionNumber} senilai ${formatIDR(trxAmount)} (${trxCategory})`
+      );
+      showToast(`Transaksi ${updatedTrx.transactionNumber} berhasil diperbarui.`, 'success');
+    } else {
+      const refDate = trxDate ? new Date(trxDate) : new Date();
+      const year = Number.isNaN(refDate.getTime()) ? 2027 : refDate.getFullYear();
+      const month = Number.isNaN(refDate.getTime()) ? 1 : refDate.getMonth() + 1;
+      const prefix = `TRX-BKS/${year}/${String(month).padStart(2, '0')}-`;
+      let maxSeq = 0;
+      for (const existing of transactions) {
+        if (existing.transactionNumber?.startsWith(prefix)) {
+          const parsed = parseInt(existing.transactionNumber.slice(prefix.length).split('-')[0], 10);
+          if (Number.isFinite(parsed) && parsed > maxSeq) maxSeq = parsed;
+        }
+      }
+      const trxNumber = `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
 
-    onAddTransaction(newTrx);
-    onAddAuditLog?.(
-      'ADD_TRANSACTION',
-      `Mencatat ${trxType} proyek ${trxNumber} senilai ${formatIDR(trxAmount)} (${trxCategory})`
-    );
+      const newTrx: ContractorTransaction = {
+        id: `TRX-${Date.now().toString().slice(-5)}`,
+        transactionNumber: trxNumber,
+        date: trxDate,
+        type: trxType,
+        category: trxCategory,
+        description: trxDescription.trim(),
+        amount: Number(trxAmount),
+        paymentMethod: trxPaymentMethod,
+        recipientOrPayer: trxRecipientOrPayer.trim() || 'Internal Lapangan',
+        receiptRef: trxReceiptRef.trim() || `KWT-${Date.now().toString().slice(-6)}`,
+        approvedBy: activeUserName || project.siteManager || 'EKO YULIANTO',
+        status: 'Terverifikasi',
+        notes: trxNotes.trim(),
+        poId: linkedPoId,
+      };
+
+      onAddTransaction(newTrx);
+      onAddAuditLog?.(
+        'ADD_TRANSACTION',
+        `Mencatat ${trxType} proyek ${trxNumber} senilai ${formatIDR(trxAmount)} (${trxCategory})`
+      );
+    }
 
     // Reset and close
+    setEditingTrx(null);
     setTrxDescription('');
     setTrxAmount(5000000);
     setTrxRecipientOrPayer('');
     setTrxReceiptRef('');
     setTrxNotes('');
+    setTrxPoId('');
     setIsTrxModalOpen(false);
   };
 
@@ -223,8 +286,14 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
             </button>
             <button
               onClick={() => {
+                setEditingTrx(null);
                 setTrxType('Pengeluaran');
                 setTrxCategory('Pengadaan Material & Supplier');
+                setTrxDescription('');
+                setTrxRecipientOrPayer('');
+                setTrxReceiptRef('');
+                setTrxNotes('');
+                setTrxPoId('');
                 setIsTrxModalOpen(true);
               }}
               className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-rose-500/20 cursor-pointer transition-all active:scale-95"
@@ -234,8 +303,14 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
             </button>
             <button
               onClick={() => {
+                setEditingTrx(null);
                 setTrxType('Pemasukan');
                 setTrxCategory('Penerimaan Termin Owner');
+                setTrxDescription('');
+                setTrxRecipientOrPayer('');
+                setTrxReceiptRef('');
+                setTrxNotes('');
+                setTrxPoId('');
                 setIsTrxModalOpen(true);
               }}
               className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer transition-all active:scale-95"
@@ -440,9 +515,17 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                       <p className="font-medium text-slate-900 dark:text-slate-100 line-clamp-2">
                         {trx.description}
                       </p>
-                      {trx.receiptRef && (
-                        <p className="text-[10px] text-slate-400 font-mono mt-0.5">Ref: {trx.receiptRef}</p>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        {trx.receiptRef && (
+                          <span className="text-[10px] text-slate-400 font-mono">Ref: {trx.receiptRef}</span>
+                        )}
+                        {trx.poId && poMap.has(trx.poId) && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[9px] font-bold font-mono">
+                            <Link2 className="w-2.5 h-2.5" />
+                            <span>{poMap.get(trx.poId)?.poNumber}</span>
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
                       {trx.recipientOrPayer}
@@ -466,10 +549,17 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                       <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => setViewingReceipt(trx)}
-                          className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
+                          className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                           title="Lihat Kuitansi / Voucher Kas"
                         >
                           <Receipt className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openEditTransaction(trx)}
+                          className="p-1 rounded-md hover:bg-indigo-50 dark:hover:bg-indigo-900/30 text-slate-400 hover:text-indigo-600 cursor-pointer"
+                          title="Edit Transaksi / Tautkan PO"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={async () => {
@@ -482,7 +572,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                               onDeleteTransaction(trx.id);
                             }
                           }}
-                          className="p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-900/30 text-slate-400 hover:text-rose-600"
+                          className="p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-900/30 text-slate-400 hover:text-rose-600 cursor-pointer"
                           title="Hapus Transaksi"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -659,13 +749,20 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
           <div className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-8">
             <div className="p-5 bg-gradient-to-r from-indigo-700 to-blue-800 text-white flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-base">Pencatatan Mutasi Kas Proyek Kontraktor</h3>
+                <h3 className="font-bold text-base">
+                  {editingTrx
+                    ? `Edit Mutasi Kas (${editingTrx.transactionNumber})`
+                    : 'Pencatatan Mutasi Kas Proyek Kontraktor'}
+                </h3>
                 <p className="text-xs text-indigo-200">
                   Form mutasi kas masuk / kas keluar resmi PT. BUMI KARYA SARANAMAS
                 </p>
               </div>
               <button
-                onClick={() => setIsTrxModalOpen(false)}
+                onClick={() => {
+                  setEditingTrx(null);
+                  setIsTrxModalOpen(false);
+                }}
                 className="p-1 rounded-lg hover:bg-white/20 text-white transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -718,6 +815,51 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                   ))}
                 </select>
               </div>
+
+              {trxType === 'Pengeluaran' && purchaseOrders.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Tautkan ke Purchase Order (Opsional)</span>
+                  </label>
+                  <select
+                    value={trxPoId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setTrxPoId(nextId);
+                      const po = poMap.get(nextId);
+                      if (po && !editingTrx) {
+                        const alreadyPaid = transactions
+                          .filter((t) => t.poId === po.id && t.type === 'Pengeluaran')
+                          .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+                        const remaining = Math.max(0, po.totalAmount - alreadyPaid);
+                        setTrxCategory('Pengadaan Material & Supplier');
+                        setTrxDescription(
+                          remaining > 0 && alreadyPaid > 0
+                            ? `Pelunasan sisa ${po.poNumber}: ${po.materialItem}`
+                            : `Pembayaran ${po.poNumber}: ${po.materialItem}`
+                        );
+                        setTrxRecipientOrPayer(po.supplierName);
+                        setTrxAmount(remaining > 0 ? remaining : po.totalAmount);
+                        if (po.deliveryOrderRef && !trxReceiptRef) {
+                          setTrxReceiptRef(po.deliveryOrderRef);
+                        }
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-300 dark:border-amber-800 text-slate-900 dark:text-white font-medium"
+                  >
+                    <option value="">-- Tidak tertaut ke PO --</option>
+                    {purchaseOrders.map((po) => (
+                      <option key={po.id} value={po.id}>
+                        {po.poNumber} • {po.supplierName} ({formatIDR(po.totalAmount)} - {po.paymentStatus})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Status pembayaran PO akan disinkronkan otomatis ke Supabase saat transaksi terverifikasi disimpan.
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -788,7 +930,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                   </label>
                   <input
                     type="text"
-                    placeholder="KWT-2026/09/012 / No Bilyet"
+                    placeholder="KWT-2027/01/012 / No Bilyet"
                     value={trxReceiptRef}
                     onChange={(e) => setTrxReceiptRef(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
@@ -821,7 +963,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                   type="submit"
                   className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-500/20"
                 >
-                  Simpan Transaksi Kas
+                  {editingTrx ? 'Simpan Perubahan' : 'Simpan Transaksi Kas'}
                 </button>
               </div>
             </form>
@@ -888,6 +1030,14 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
                   <span className="text-slate-500">Uraian:</span>
                   <strong className="text-right max-w-xs">{viewingReceipt.description}</strong>
                 </div>
+                {viewingReceipt.poId && poMap.has(viewingReceipt.poId) && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Referensi PO:</span>
+                    <strong className="font-mono text-amber-600 dark:text-amber-400">
+                      {poMap.get(viewingReceipt.poId)?.poNumber}
+                    </strong>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
                   <span className="font-bold text-sm">Nominal:</span>
                   <span className="font-black font-mono text-base text-blue-600 dark:text-blue-400">

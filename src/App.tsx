@@ -89,7 +89,7 @@ import { ProjectQRCodeModal } from './components/common/ProjectQRCodeModal';
 import { QRVerificationModal } from './components/common/QRVerificationModal';
 import { OfficialRKSViewer } from './components/documents/OfficialRKSViewer';
 import { LoginPage } from './components/auth/LoginPage';
-import { AppDialogHost, confirmAction } from './components/common/AppDialogHost';
+import { AppDialogHost, confirmAction, showToast } from './components/common/AppDialogHost';
 
 import { generatePDFReport } from './utils/exportEngine';
 
@@ -108,13 +108,25 @@ import { useSyncMonitor } from './hooks/useSyncMonitor';
 import {
   pushAllDataToSupabase,
   pullAllDataFromSupabase,
+  pullProcurementRealtimeBundle,
+  recomputeSupplierStats,
   subscribeToSupabaseRealtime,
   deleteWorkItemFromSupabase,
   deleteDocumentFromSupabase,
   deleteDailyLogFromSupabase,
   deleteMaterialFromSupabase,
+  deletePhotoFromSupabase,
   upsertDocumentToSupabase,
   upsertPhotoToSupabase,
+  upsertDailyLogToSupabase,
+  upsertSupplierToSupabase,
+  deleteSupplierFromSupabase,
+  upsertPurchaseOrderToSupabase,
+  deletePurchaseOrderFromSupabase,
+  upsertContractorTransactionToSupabase,
+  deleteContractorTransactionFromSupabase,
+  recordDocumentRevisionToSupabase,
+  syncDocumentSignaturesToSupabase,
 } from './lib/supabaseService';
 import { supabase } from './lib/supabase';
 
@@ -326,6 +338,14 @@ export default function App() {
 
   const pendingSyncRef =
     useRef(false);
+
+  const lastLocalProcurementMutationRef =
+    useRef<number>(0);
+
+  const procurementRealtimeTimerRef =
+    useRef<ReturnType<typeof setTimeout> | null>(
+      null
+    );
 
   // ============================================================
   // MODALS
@@ -681,20 +701,161 @@ export default function App() {
       INITIAL_CONTRACTOR_TRANSACTIONS
     );
 
+  const getNextTransactionNumber = (
+    list: ContractorTransaction[],
+    dateStr?: string
+  ) => {
+    const refDate = dateStr ? new Date(dateStr) : new Date();
+    const year = Number.isNaN(refDate.getTime()) ? 2027 : refDate.getFullYear();
+    const month = Number.isNaN(refDate.getTime())
+      ? 1
+      : refDate.getMonth() + 1;
+    const prefix = `TRX-BKS/${year}/${String(month).padStart(2, '0')}-`;
+    let maxSeq = 0;
+    for (const item of list) {
+      if (item.transactionNumber?.startsWith(prefix)) {
+        const suffix = item.transactionNumber.slice(prefix.length);
+        const parsed = parseInt(suffix.split('-')[0], 10);
+        if (Number.isFinite(parsed) && parsed > maxSeq) maxSeq = parsed;
+      }
+    }
+    return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+  };
+
+  const syncCashflowForPO = async (po: SupplierPurchaseOrder) => {
+    const projectId = project.id || PROJECT_ID;
+    if (po.paymentStatus === 'Belum Lunas') return;
+
+    const existingLinked = contractorTransactions.find(
+      (t) => t.poId === po.id || t.notes?.includes(po.poNumber)
+    );
+
+    const targetAmount =
+      po.paymentStatus === 'Lunas'
+        ? po.totalAmount
+        : Math.round(po.totalAmount * 0.3);
+
+    if (existingLinked) {
+      // Hanya perbarui otomatis jika jumlah sebelumnya belum penuh dan PO berubah menjadi Lunas
+      if (
+        po.paymentStatus === 'Lunas' &&
+        existingLinked.type === 'Pengeluaran' &&
+        existingLinked.amount < po.totalAmount
+      ) {
+        const updatedTrx: ContractorTransaction = {
+          ...existingLinked,
+          poId: po.id,
+          amount: po.totalAmount,
+          description: `Pelunasan ${po.poNumber}: ${po.materialItem} (${po.supplierName})`,
+          notes: existingLinked.notes
+            ? `${existingLinked.notes} • Disinkronkan Lunas dari PO ${po.poNumber}.`
+            : `Disinkronkan otomatis Lunas dari PO ${po.poNumber}.`,
+        };
+        lastLocalProcurementMutationRef.current = Date.now();
+        setContractorTransactions((prev) =>
+          prev.map((t) => (t.id === updatedTrx.id ? updatedTrx : t))
+        );
+        const res = await upsertContractorTransactionToSupabase(updatedTrx, projectId);
+        if (res.success) {
+          showToast(
+            `Arus kas ${updatedTrx.transactionNumber} diperbarui otomatis mengikuti pelunasan ${po.poNumber}.`,
+            'info'
+          );
+        }
+      }
+      return;
+    }
+
+    const trxNumber = getNextTransactionNumber(contractorTransactions, po.date);
+    const newTrx: ContractorTransaction = {
+      id: `TRX-${Date.now().toString().slice(-5)}`,
+      transactionNumber: trxNumber,
+      date: po.date || new Date().toISOString().split('T')[0],
+      type: 'Pengeluaran',
+      category: 'Pengadaan Material & Supplier',
+      description:
+        po.paymentStatus === 'Lunas'
+          ? `Pembayaran Lunas ${po.poNumber}: ${po.materialItem}`
+          : `Uang Muka (DP 30%) ${po.poNumber}: ${po.materialItem}`,
+      amount: targetAmount,
+      paymentMethod: 'Transfer Bank',
+      recipientOrPayer: po.supplierName,
+      receiptRef: po.deliveryOrderRef || po.poNumber,
+      approvedBy: po.signedBy || project.siteManager || 'EKO YULIANTO',
+      status: 'Terverifikasi',
+      notes: `Dibuat otomatis dari sinkronisasi ${po.poNumber} (${po.paymentStatus}).`,
+      poId: po.id,
+    };
+
+    lastLocalProcurementMutationRef.current = Date.now();
+    setContractorTransactions((prev) => [newTrx, ...prev]);
+    const res = await upsertContractorTransactionToSupabase(newTrx, projectId);
+    if (res.success) {
+      showToast(
+        `Pengeluaran arus kas ${trxNumber} tercatat otomatis dari ${po.poNumber}.`,
+        'success'
+      );
+    }
+  };
+
   const handleAddSupplier = (supplier: SupplierPartner) => {
+    lastLocalProcurementMutationRef.current = Date.now();
     setSuppliers((prev) => [supplier, ...prev]);
+    void upsertSupplierToSupabase(supplier, project.id || PROJECT_ID).then((res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal menyinkronkan supplier ke Supabase: ${res.errorMessage}`, 'warning');
+      }
+    });
   };
 
   const handleUpdateSupplier = (supplier: SupplierPartner) => {
+    lastLocalProcurementMutationRef.current = Date.now();
     setSuppliers((prev) => prev.map((s) => (s.id === supplier.id ? supplier : s)));
+    void upsertSupplierToSupabase(supplier, project.id || PROJECT_ID).then((res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal memperbarui supplier di Supabase: ${res.errorMessage}`, 'warning');
+      }
+    });
   };
 
-  const handleDeleteSupplier = (id: string) => {
+  const handleDeleteSupplier = async (id: string) => {
+    const linkedPOs = purchaseOrders.filter((po) => po.supplierId === id);
+    if (linkedPOs.length > 0) {
+      showToast(
+        `Supplier tidak dapat dihapus karena masih memiliki ${linkedPOs.length} Purchase Order (PO) terkait.`,
+        'warning'
+      );
+      return;
+    }
+
+    const previousSuppliers = suppliers;
+    lastLocalProcurementMutationRef.current = Date.now();
     setSuppliers((prev) => prev.filter((s) => s.id !== id));
+    const res = await deleteSupplierFromSupabase(id);
+    if (!res.success && res.errorCode === '23503') {
+      setSuppliers(previousSuppliers);
+      showToast(
+        'Supplier masih terikat data Purchase Order di Supabase. Hapus PO terkait terlebih dahulu.',
+        'warning'
+      );
+    }
   };
 
   const handleAddPurchaseOrder = (po: SupplierPurchaseOrder) => {
-    setPurchaseOrders((prev) => [po, ...prev]);
+    const projectId = project.id || PROJECT_ID;
+    lastLocalProcurementMutationRef.current = Date.now();
+    const nextPOs = [po, ...purchaseOrders];
+    setPurchaseOrders(nextPOs);
+    setSuppliers((prev) => recomputeSupplierStats(prev, nextPOs));
+    void upsertPurchaseOrderToSupabase(po, projectId).then(async (res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal menyimpan PO ke Supabase: ${res.errorMessage}`, 'warning');
+        return;
+      }
+      if (po.paymentStatus === 'Lunas' || po.paymentStatus === 'DP Dibayar') {
+        await syncCashflowForPO(po);
+      }
+    });
   };
 
   const handleUpdatePOStatus = (
@@ -702,29 +863,171 @@ export default function App() {
     paymentStatus: SupplierPurchaseOrder['paymentStatus'],
     deliveryStatus: SupplierPurchaseOrder['deliveryStatus']
   ) => {
-    setPurchaseOrders((prev) =>
-      prev.map((po) =>
-        po.id === id ? { ...po, paymentStatus, deliveryStatus } : po
-      )
-    );
+    const existing = purchaseOrders.find((po) => po.id === id);
+    if (!existing) return;
+    const updatedPO: SupplierPurchaseOrder = {
+      ...existing,
+      paymentStatus,
+      deliveryStatus,
+    };
+    const projectId = project.id || PROJECT_ID;
+    lastLocalProcurementMutationRef.current = Date.now();
+    const nextPOs = purchaseOrders.map((po) => (po.id === id ? updatedPO : po));
+    setPurchaseOrders(nextPOs);
+    setSuppliers((prev) => recomputeSupplierStats(prev, nextPOs));
+    void upsertPurchaseOrderToSupabase(updatedPO, projectId).then(async (res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal memperbarui status PO di Supabase: ${res.errorMessage}`, 'warning');
+        return;
+      }
+      if (paymentStatus === 'Lunas' || paymentStatus === 'DP Dibayar') {
+        await syncCashflowForPO(updatedPO);
+      }
+    });
   };
 
   const handleUpdatePO = (updatedPO: SupplierPurchaseOrder) => {
-    setPurchaseOrders((prev) =>
-      prev.map((po) => (po.id === updatedPO.id ? updatedPO : po))
+    const projectId = project.id || PROJECT_ID;
+    lastLocalProcurementMutationRef.current = Date.now();
+    const nextPOs = purchaseOrders.map((po) => (po.id === updatedPO.id ? updatedPO : po));
+    setPurchaseOrders(nextPOs);
+    setSuppliers((prev) => recomputeSupplierStats(prev, nextPOs));
+    void upsertPurchaseOrderToSupabase(updatedPO, projectId).then(async (res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal memperbarui PO di Supabase: ${res.errorMessage}`, 'warning');
+        return;
+      }
+      if (updatedPO.paymentStatus === 'Lunas' || updatedPO.paymentStatus === 'DP Dibayar') {
+        await syncCashflowForPO(updatedPO);
+      }
+    });
+  };
+
+  const handleDeletePurchaseOrder = async (id: string) => {
+    const targetPO = purchaseOrders.find((po) => po.id === id);
+    const previousPOs = purchaseOrders;
+    const previousSuppliers = suppliers;
+    const previousTrx = contractorTransactions;
+
+    lastLocalProcurementMutationRef.current = Date.now();
+    const nextPOs = purchaseOrders.filter((po) => po.id !== id);
+    setPurchaseOrders(nextPOs);
+    setSuppliers((prev) => recomputeSupplierStats(prev, nextPOs));
+    setContractorTransactions((prev) =>
+      prev.map((t) => (t.poId === id ? { ...t, poId: undefined } : t))
     );
+
+    const res = await deletePurchaseOrderFromSupabase(id);
+    if (!res.success && res.errorCode && res.errorCode !== 'PGRST205') {
+      setPurchaseOrders(previousPOs);
+      setSuppliers(previousSuppliers);
+      setContractorTransactions(previousTrx);
+      showToast(`Gagal menghapus PO di Supabase: ${res.errorMessage}`, 'warning');
+      return;
+    }
+
+    if (targetPO) {
+      addAuditLog('DELETE_PO', `Menghapus Purchase Order ${targetPO.poNumber} (${targetPO.supplierName})`);
+      showToast(`Purchase Order ${targetPO.poNumber} berhasil dihapus.`, 'success');
+    }
+  };
+
+  const syncPOFromTransaction = async (trx: ContractorTransaction) => {
+    if (!trx.poId || trx.type !== 'Pengeluaran' || trx.status !== 'Terverifikasi') return;
+    const linkedPO = purchaseOrders.find((po) => po.id === trx.poId);
+    if (!linkedPO) return;
+
+    const totalPaidForPO = contractorTransactions
+      .filter((t) => t.id !== trx.id && t.poId === trx.poId && t.type === 'Pengeluaran')
+      .reduce((acc, t) => acc + Number(t.amount || 0), 0) + Number(trx.amount || 0);
+
+    const nextPaymentStatus: SupplierPurchaseOrder['paymentStatus'] =
+      totalPaidForPO >= linkedPO.totalAmount
+        ? 'Lunas'
+        : totalPaidForPO > 0
+        ? 'DP Dibayar'
+        : 'Belum Lunas';
+
+    if (nextPaymentStatus !== linkedPO.paymentStatus) {
+      const updatedPO: SupplierPurchaseOrder = {
+        ...linkedPO,
+        paymentStatus: nextPaymentStatus,
+      };
+      lastLocalProcurementMutationRef.current = Date.now();
+      setPurchaseOrders((prev) =>
+        prev.map((po) => (po.id === updatedPO.id ? updatedPO : po))
+      );
+      const res = await upsertPurchaseOrderToSupabase(updatedPO, project.id || PROJECT_ID);
+      if (res.success) {
+        showToast(
+          `Status bayar ${updatedPO.poNumber} diperbarui otomatis menjadi "${nextPaymentStatus}".`,
+          'info'
+        );
+      }
+    }
   };
 
   const handleAddContractorTransaction = (trx: ContractorTransaction) => {
+    const projectId = project.id || PROJECT_ID;
+    lastLocalProcurementMutationRef.current = Date.now();
     setContractorTransactions((prev) => [trx, ...prev]);
+    void upsertContractorTransactionToSupabase(trx, projectId).then(async (res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal menyimpan transaksi kas ke Supabase: ${res.errorMessage}`, 'warning');
+        return;
+      }
+      await syncPOFromTransaction(trx);
+    });
   };
 
   const handleUpdateContractorTransaction = (trx: ContractorTransaction) => {
+    const projectId = project.id || PROJECT_ID;
+    lastLocalProcurementMutationRef.current = Date.now();
     setContractorTransactions((prev) => prev.map((t) => (t.id === trx.id ? trx : t)));
+    void upsertContractorTransactionToSupabase(trx, projectId).then(async (res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal memperbarui transaksi kas di Supabase: ${res.errorMessage}`, 'warning');
+        return;
+      }
+      await syncPOFromTransaction(trx);
+    });
   };
 
   const handleDeleteContractorTransaction = (id: string) => {
-    setContractorTransactions((prev) => prev.filter((t) => t.id !== id));
+    const deletedTrx = contractorTransactions.find((t) => t.id === id);
+    lastLocalProcurementMutationRef.current = Date.now();
+    const remaining = contractorTransactions.filter((t) => t.id !== id);
+    setContractorTransactions(remaining);
+    void deleteContractorTransactionFromSupabase(id).then(async (res) => {
+      if (!res.success && res.errorCode) {
+        showToast(`Gagal menghapus transaksi kas di Supabase: ${res.errorMessage}`, 'warning');
+        return;
+      }
+      if (deletedTrx?.poId) {
+        const linkedPO = purchaseOrders.find((po) => po.id === deletedTrx.poId);
+        if (linkedPO) {
+          const totalRemainingPaid = remaining
+            .filter((t) => t.poId === deletedTrx.poId && t.type === 'Pengeluaran')
+            .reduce((acc, t) => acc + Number(t.amount || 0), 0);
+          const nextStatus: SupplierPurchaseOrder['paymentStatus'] =
+            totalRemainingPaid >= linkedPO.totalAmount
+              ? 'Lunas'
+              : totalRemainingPaid > 0
+              ? 'DP Dibayar'
+              : 'Belum Lunas';
+          if (nextStatus !== linkedPO.paymentStatus) {
+            const updatedPO: SupplierPurchaseOrder = {
+              ...linkedPO,
+              paymentStatus: nextStatus,
+            };
+            setPurchaseOrders((prev) =>
+              prev.map((po) => (po.id === updatedPO.id ? updatedPO : po))
+            );
+            await upsertPurchaseOrderToSupabase(updatedPO, project.id || PROJECT_ID);
+          }
+        }
+      }
+    });
   };
 
   // ============================================================
@@ -1407,6 +1710,12 @@ export default function App() {
          */
         customCategories,
 
+        suppliers,
+
+        purchaseOrders,
+
+        contractorTransactions,
+
         userNames:
           userNameMap,
 
@@ -1437,6 +1746,9 @@ export default function App() {
       calendarEvents,
       notifications,
       customCategories,
+      suppliers,
+      purchaseOrders,
+      contractorTransactions,
       userNameMap,
       rolePins,
       stakeholderProfiles,
@@ -1615,6 +1927,9 @@ export default function App() {
     calendarEvents,
     documents,
     customCategories,
+    suppliers,
+    purchaseOrders,
+    contractorTransactions,
     userNameMap,
     rolePins,
     stakeholderProfiles,
@@ -2307,6 +2622,52 @@ export default function App() {
       );
     };
 
+  const handleUpdateDailyLog = (updatedLog: DailyLog) => {
+    setDailyLogs((prev) =>
+      prev.map((l) => (l.id === updatedLog.id ? updatedLog : l))
+    );
+    void upsertDailyLogToSupabase(updatedLog);
+    addAuditLog(
+      'Edit Laporan Harian',
+      `Memperbarui laporan harian tanggal ${updatedLog.date} (${updatedLog.workerCount} pekerja)`
+    );
+  };
+
+  const handleDeleteDailyLog = (id: string) => {
+    const target = dailyLogs.find((l) => l.id === id);
+    setDailyLogs((prev) => prev.filter((l) => l.id !== id));
+    void deleteDailyLogFromSupabase(id);
+    addAuditLog(
+      'Hapus Laporan Harian',
+      `Menghapus laporan harian ${target ? `tanggal ${target.date}` : id}`
+    );
+  };
+
+  const handleUpdatePhoto = (updatedPhoto: PhotoItem) => {
+    setPhotos((prev) =>
+      prev.map((p) => (p.id === updatedPhoto.id ? updatedPhoto : p))
+    );
+    void upsertPhotoToSupabase(updatedPhoto, project.id || PROJECT_ID);
+    addAuditLog(
+      'Edit Dokumentasi Foto',
+      `Memperbarui foto kategori ${updatedPhoto.category}: ${updatedPhoto.title}`
+    );
+  };
+
+  const handleDeletePhoto = (id: string) => {
+    const target = photos.find((p) => p.id === id);
+    setPhotos((prev) => prev.filter((p) => p.id !== id));
+    void deletePhotoFromSupabase(id, {
+      url: target?.url,
+      storageBucket: target?.storageBucket,
+      storagePath: target?.storagePath,
+    });
+    addAuditLog(
+      'Hapus Dokumentasi Foto',
+      `Menghapus foto ${target ? `"${target.title}"` : id}`
+    );
+  };
+
   // ============================================================
   // MATERIAL
   // ============================================================
@@ -2680,6 +3041,14 @@ export default function App() {
       );
 
       void upsertDocumentToSupabase(newDoc, project.id || PROJECT_ID);
+      void syncDocumentSignaturesToSupabase(newDoc, project.id || PROJECT_ID);
+      void recordDocumentRevisionToSupabase(
+        newDoc,
+        `Dokumen diterbitkan (${newDoc.version})`,
+        newDoc.uploadedBy,
+        newDoc.uploadedByRole,
+        project.id || PROJECT_ID
+      );
 
       const isMK =
         newDoc.uploadedByRole ===
@@ -2920,6 +3289,15 @@ export default function App() {
       );
 
       void upsertDocumentToSupabase(updatedDoc, project.id || PROJECT_ID);
+      void syncDocumentSignaturesToSupabase(updatedDoc, project.id || PROJECT_ID);
+      const latestNote = updatedDoc.reviewNotes?.[updatedDoc.reviewNotes.length - 1];
+      void recordDocumentRevisionToSupabase(
+        updatedDoc,
+        latestNote?.comment || `Status diperbarui ke ${updatedDoc.status}`,
+        latestNote?.authorName || userNameMap[currentRole] || currentRole,
+        latestNote?.authorRole || currentRole,
+        project.id || PROJECT_ID
+      );
 
       handleAddNotification({
         title:
@@ -3091,18 +3469,59 @@ export default function App() {
       return;
     }
 
+    const PROCUREMENT_TABLES = new Set([
+      'supplier_partners',
+      'purchase_orders',
+      'contractor_transactions',
+    ]);
+
     const unsubscribe =
       subscribeToSupabaseRealtime(
         async (payload) => {
+          const tableName = String(payload?.table || '');
           console.log(
             'Supabase Realtime event:',
-            payload
+            tableName,
+            payload?.eventType || payload
           );
 
+          // Fast path untuk tabel Supplier, PO & Arus Kas Kontraktor
+          if (PROCUREMENT_TABLES.has(tableName)) {
+            const elapsedSinceLocal =
+              Date.now() - lastLocalProcurementMutationRef.current;
+            if (elapsedSinceLocal < 1200) {
+              // Abaikan echo event dari mutasi lokal yang baru saja dikirim
+              return;
+            }
+
+            if (procurementRealtimeTimerRef.current) {
+              clearTimeout(procurementRealtimeTimerRef.current);
+            }
+
+            procurementRealtimeTimerRef.current = setTimeout(async () => {
+              try {
+                const bundle = await pullProcurementRealtimeBundle(PROJECT_ID);
+                if (!bundle) return;
+
+                skipNextAutoSyncRef.current = true;
+                if (bundle.suppliers) {
+                  setSuppliers(bundle.suppliers);
+                }
+                if (bundle.purchaseOrders) {
+                  setPurchaseOrders(bundle.purchaseOrders);
+                }
+                if (bundle.contractorTransactions) {
+                  setContractorTransactions(bundle.contractorTransactions);
+                }
+              } catch (error) {
+                console.warn('Procurement realtime refresh notice:', error);
+              }
+            }, 250);
+            return;
+          }
+
           /*
-           * Always pull the complete authoritative cloud state.
-           * Never reconstruct project state from the realtime
-           * event itself.
+           * Always pull the complete authoritative cloud state for non-procurement tables.
            */
           try {
             await loadCloudData(
@@ -3119,6 +3538,10 @@ export default function App() {
       );
 
     return () => {
+      if (procurementRealtimeTimerRef.current) {
+        clearTimeout(procurementRealtimeTimerRef.current);
+        procurementRealtimeTimerRef.current = null;
+      }
       try {
         unsubscribe();
       } catch (error) {
@@ -3890,6 +4313,12 @@ export default function App() {
                   onAddDailyLog={
                     handleAddDailyLog
                   }
+                  onUpdateDailyLog={
+                    handleUpdateDailyLog
+                  }
+                  onDeleteDailyLog={
+                    handleDeleteDailyLog
+                  }
                 />
               )}
 
@@ -3912,6 +4341,12 @@ export default function App() {
                   }
                   onAddPhoto={
                     handleAddPhoto
+                  }
+                  onUpdatePhoto={
+                    handleUpdatePhoto
+                  }
+                  onDeletePhoto={
+                    handleDeletePhoto
                   }
                 />
               )}
@@ -3952,6 +4387,7 @@ export default function App() {
                   project={project}
                   transactions={contractorTransactions}
                   paymentTerms={paymentTerms}
+                  purchaseOrders={purchaseOrders}
                   userRole={currentRole}
                   activeUserName={userNameMap[currentRole]}
                   onAddTransaction={handleAddContractorTransaction}
@@ -3967,6 +4403,7 @@ export default function App() {
                 <SupplierManagement
                   suppliers={suppliers}
                   purchaseOrders={purchaseOrders}
+                  contractorTransactions={contractorTransactions}
                   userRole={currentRole}
                   activeUserName={userNameMap[currentRole]}
                   project={project}
@@ -3976,6 +4413,7 @@ export default function App() {
                   onAddPurchaseOrder={handleAddPurchaseOrder}
                   onUpdatePOStatus={handleUpdatePOStatus}
                   onUpdatePO={handleUpdatePO}
+                  onDeletePO={handleDeletePurchaseOrder}
                   onAddNotification={handleAddNotification}
                   onAddAuditLog={addAuditLog}
                 />

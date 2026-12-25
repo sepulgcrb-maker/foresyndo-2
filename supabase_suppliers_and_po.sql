@@ -131,6 +131,10 @@ CREATE TABLE IF NOT EXISTS public.contractor_transactions (
 
 COMMENT ON TABLE public.contractor_transactions IS 'Pencatatan realisasi arus kas keluar-masuk (Cash Flow) PT. BUMI KARYA SARANAMAS di lapangan.';
 
+-- Migrasi aman jika tabel contractor_transactions lama belum punya kolom po_id
+ALTER TABLE public.contractor_transactions
+  ADD COLUMN IF NOT EXISTS po_id TEXT REFERENCES public.purchase_orders(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
 -- Indeks Performa Transaksi Kontraktor
 CREATE INDEX IF NOT EXISTS idx_contractor_trx_number ON public.contractor_transactions(transaction_number);
 CREATE INDEX IF NOT EXISTS idx_contractor_trx_project_id ON public.contractor_transactions(project_id);
@@ -143,15 +147,11 @@ CREATE INDEX IF NOT EXISTS idx_contractor_trx_po_id ON public.contractor_transac
 -- ====================================================================
 -- 5. TRIGGER & FUNCTION: Otomatisasi Statistik Rekanan Supplier
 -- ====================================================================
-CREATE OR REPLACE FUNCTION public.fn_sync_supplier_po_stats()
-RETURNS TRIGGER AS $$
-DECLARE
-  target_sup_id TEXT;
+CREATE OR REPLACE FUNCTION public.fn_recalc_single_supplier_stats(p_supplier_id TEXT)
+RETURNS VOID AS $$
 BEGIN
-  IF TG_OP = 'DELETE' THEN
-    target_sup_id := OLD.supplier_id;
-  ELSE
-    target_sup_id := NEW.supplier_id;
+  IF p_supplier_id IS NULL THEN
+    RETURN;
   END IF;
 
   UPDATE public.supplier_partners
@@ -159,17 +159,34 @@ BEGIN
     total_orders_count = (
       SELECT COUNT(*)::INTEGER
       FROM public.purchase_orders
-      WHERE supplier_id = target_sup_id AND delivery_status != 'Dibatalkan'
+      WHERE supplier_id = p_supplier_id AND delivery_status != 'Dibatalkan'
     ),
     total_spent = COALESCE((
       SELECT SUM(total_amount)::NUMERIC(15,2)
       FROM public.purchase_orders
-      WHERE supplier_id = target_sup_id AND delivery_status != 'Dibatalkan'
+      WHERE supplier_id = p_supplier_id AND delivery_status != 'Dibatalkan'
     ), 0),
     updated_at = TIMEZONE('utc'::text, NOW())
-  WHERE id = target_sup_id;
+  WHERE id = p_supplier_id;
+END;
+$$ LANGUAGE plpgsql;
 
-  RETURN NEW;
+CREATE OR REPLACE FUNCTION public.fn_sync_supplier_po_stats()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM public.fn_recalc_single_supplier_stats(OLD.supplier_id);
+    RETURN OLD;
+  ELSIF TG_OP = 'UPDATE' THEN
+    IF OLD.supplier_id IS DISTINCT FROM NEW.supplier_id THEN
+      PERFORM public.fn_recalc_single_supplier_stats(OLD.supplier_id);
+    END IF;
+    PERFORM public.fn_recalc_single_supplier_stats(NEW.supplier_id);
+    RETURN NEW;
+  ELSE
+    PERFORM public.fn_recalc_single_supplier_stats(NEW.supplier_id);
+    RETURN NEW;
+  END IF;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -253,6 +270,13 @@ DECLARE
 BEGIN
   FOREACH tbl IN ARRAY tables
   LOOP
+    -- Pastikan event DELETE Realtime mengirim metadata baris lama lengkap
+    BEGIN
+      EXECUTE format('ALTER TABLE public.%I REPLICA IDENTITY FULL;', tbl);
+    EXCEPTION
+      WHEN undefined_table THEN NULL;
+    END;
+
     BEGIN
       EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I;', tbl);
     EXCEPTION
@@ -414,12 +438,12 @@ INSERT INTO public.purchase_orders (
 ) VALUES
 (
   'PO-001',
-  'PO-BKS/2026/09-001',
+  'PO-BKS/2027/01-001',
   'FORESYNDO-PROJECT-2',
   'SUP-002',
   'PT. Krakatau Wajatama Steel (Distributor Cirebon)',
-  '2026-09-02',
-  '2026-09-04',
+  '2027-01-06',
+  '2027-01-08',
   'Besi Beton Ulir D16 & D13 BjTS 420B SNI (Panjang 12m)',
   2500,
   'batang',
@@ -427,18 +451,18 @@ INSERT INTO public.purchase_orders (
   312500000,
   'Lunas',
   'Diterima Lengkap',
-  'DO-KW/2026/09/881',
+  'DO-KW/2027/01/881',
   'Telah diperiksa QC Lapangan (KIKI) dan disahkan Site Manager (EKO YULIANTO). Surat jalan & uji lab lengkap.',
   'EKO YULIANTO'
 ),
 (
   'PO-002',
-  'PO-BKS/2026/09-002',
+  'PO-BKS/2027/01-002',
   'FORESYNDO-PROJECT-2',
   'SUP-001',
   'PT. SCG ReadyMix Indonesia (Kertajati)',
-  '2026-09-05',
-  '2026-09-06',
+  '2027-01-09',
+  '2027-01-10',
   'Beton Ready Mix K-350 NFA Slump 12±2 cm (Pengecoran Kolom Lt. 1)',
   45,
   'm³',
@@ -446,18 +470,18 @@ INSERT INTO public.purchase_orders (
   42750000,
   'DP Dibayar',
   'Diterima Lengkap',
-  'DO-SCG/09-4412',
+  'DO-SCG/01-4412',
   'Pengecoran shift pagi menggunakan Concrete Pump Truck. Slump test 11 cm lolos uji MK.',
   'EKO YULIANTO'
 ),
 (
   'PO-003',
-  'PO-BKS/2026/09-003',
+  'PO-BKS/2027/01-003',
   'FORESYNDO-PROJECT-2',
   'SUP-003',
   'CV. Pasir Galunggung Quarry Mandiri',
-  '2026-09-06',
-  '2026-09-07',
+  '2027-01-10',
+  '2027-01-11',
   'Pasir Cor Galunggung & Batu Split 1/2',
   80,
   'm³',
@@ -465,18 +489,18 @@ INSERT INTO public.purchase_orders (
   25600000,
   'Lunas',
   'Diterima Lengkap',
-  'DO-PGQ/09-012',
+  'DO-PGQ/01-012',
   'Dropping 10 rit dump truck ke stockpile barat proyek. Kondisi bersih bebas sampah/lumpur.',
   'COKRO'
 ),
 (
   'PO-004',
-  'PO-BKS/2026/09-004',
+  'PO-BKS/2027/01-004',
   'FORESYNDO-PROJECT-2',
   'SUP-004',
   'PT. Broco Aerated Concrete & Mortar Utama',
-  '2026-09-10',
-  '2026-09-16',
+  '2027-01-14',
+  '2027-01-20',
   'Bata Ringan AAC Tebal 10 cm & Semen Mortar Thin Bed',
   75,
   'm³',
@@ -490,12 +514,12 @@ INSERT INTO public.purchase_orders (
 ),
 (
   'PO-005',
-  'PO-BKS/2026/09-005',
+  'PO-BKS/2027/01-005',
   'FORESYNDO-PROJECT-2',
   'SUP-006',
   'PT. Sinar Majalengka Heavy Equipment & Safety',
-  '2026-09-12',
-  '2026-09-13',
+  '2027-01-16',
+  '2027-01-17',
   'Sewa Bulanan Mesin Bar Bender, Bar Cutter & Genset 100kVA Silent',
   1,
   'Paket / Bulan',
@@ -503,7 +527,7 @@ INSERT INTO public.purchase_orders (
   18500000,
   'Lunas',
   'Diterima Lengkap',
-  'DO-SMH/2026/09-03',
+  'DO-SMH/2027/01-03',
   'Alat berat tiba di lokasi dalam kondisi prima dan dioperasikan oleh operator bersertifikat SIO.',
   'EKO YULIANTO'
 )
@@ -516,9 +540,9 @@ INSERT INTO public.contractor_transactions (
 ) VALUES
 (
   'TRX-001',
-  'TRX-BKS/2026/08-001',
+  'TRX-BKS/2027/01-001',
   'FORESYNDO-PROJECT-2',
-  '2026-08-25',
+  '2027-01-05',
   'Pemasukan',
   'Penerimaan Termin Owner',
   'Pencairan Uang Muka (Down Payment 25%) dari Owner PT. FORESYNDO GLOBAL INDONESIA',
@@ -533,16 +557,16 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-002',
-  'TRX-BKS/2026/08-002',
+  'TRX-BKS/2027/01-002',
   'FORESYNDO-PROJECT-2',
-  '2026-08-28',
+  '2027-01-05',
   'Pemasukan',
   'Modal Awal / Kas Kontraktor',
   'Injeksi Modal Kas Lapangan Operasional Site Office PT. BUMI KARYA SARANAMAS',
   100000000,
   'Transfer Bank',
   'Kas Kantor Pusat PT. BUMI KARYA SARANAMAS',
-  'BKT-PST/2026/08',
+  'BKT-PST/2027/01',
   'Ir. SUHADI',
   'Terverifikasi',
   'Dana kas kecil (petty cash) dan operasional awal mobilisasi alat.',
@@ -550,16 +574,16 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-003',
-  'TRX-BKS/2026/09-001',
+  'TRX-BKS/2027/01-003',
   'FORESYNDO-PROJECT-2',
-  '2026-09-02',
+  '2027-01-06',
   'Pengeluaran',
   'Pengadaan Material & Supplier',
   'Pembayaran Pelunasan Besi Beton D16/D13 ke PT. Krakatau Wajatama Steel (PO-001)',
   312500000,
   'Transfer Bank',
   'PT. Krakatau Wajatama Steel',
-  'TRF-BCA/0902-881',
+  'TRF-BCA/0106-881',
   'EKO YULIANTO',
   'Terverifikasi',
   'Pelunasan faktur PO-001 sesuai kesepakatan TOP NET 30 Hari yang dipercepat.',
@@ -567,16 +591,16 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-004',
-  'TRX-BKS/2026/09-002',
+  'TRX-BKS/2027/01-004',
   'FORESYNDO-PROJECT-2',
-  '2026-09-06',
+  '2027-01-10',
   'Pengeluaran',
   'Pengadaan Material & Supplier',
   'Pembayaran Pasir Cor & Batu Split 10 rit ke CV. Pasir Galunggung Quarry (PO-003)',
   25600000,
   'Transfer Bank',
   'CV. Pasir Galunggung Quarry',
-  'TRF-BRI/0906-112',
+  'TRF-BRI/0110-112',
   'COKRO',
   'Terverifikasi',
   'Pembayaran tunai transfer per pengiriman dump truck.',
@@ -584,16 +608,16 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-005',
-  'TRX-BKS/2026/09-003',
+  'TRX-BKS/2027/01-005',
   'FORESYNDO-PROJECT-2',
-  '2026-09-07',
+  '2027-01-11',
   'Pengeluaran',
   'Upah Tenaga Kerja & Mandor',
   'Pembayaran Upah Borongan & Harian Tukang / Mandor Periode Minggu ke-1 (42 Pekerja)',
   38750000,
   'Tunai / Kas Kecil',
   'Mandor Sukirno, Mandor Rohmat, & Mandor Daryono',
-  'BKT-UPH/09-01',
+  'BKT-UPH/01-01',
   'EKO YULIANTO',
   'Terverifikasi',
   'Slip absensi mingguan telah divalidasi dan dihitung oleh Admin Keuangan.',
@@ -601,19 +625,19 @@ INSERT INTO public.contractor_transactions (
 ),
 (
   'TRX-006',
-  'TRX-BKS/2026/09-004',
+  'TRX-BKS/2027/01-006',
   'FORESYNDO-PROJECT-2',
-  '2026-09-12',
+  '2027-01-16',
   'Pengeluaran',
   'Sewa Alat Berat & Solar BBM',
   'Pembayaran Sewa Bulanan Bar Bender, Bar Cutter & Genset Silent 100kVA (PO-005)',
   18500000,
   'Transfer Bank',
   'PT. Sinar Majalengka Heavy Equipment',
-  'TRF-MDR/0912-77',
+  'TRF-MDR/0116-77',
   'EKO YULIANTO',
   'Terverifikasi',
-  'Periode sewa 12 September - 12 Oktober 2026.',
+  'Periode sewa 16 Januari - 16 Februari 2027.',
   'PO-005'
 )
 ON CONFLICT (id) DO NOTHING;

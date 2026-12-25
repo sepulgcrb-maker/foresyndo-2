@@ -32,6 +32,7 @@ import {
 import {
   SupplierPartner,
   SupplierPurchaseOrder,
+  ContractorTransaction,
   SupplierCategory,
   UserRole,
   ProjectInfo,
@@ -45,6 +46,7 @@ import { generatePurchaseOrderPDF, generatePORecapPDF } from '../../utils/export
 interface SupplierManagementProps {
   suppliers: SupplierPartner[];
   purchaseOrders: SupplierPurchaseOrder[];
+  contractorTransactions?: ContractorTransaction[];
   userRole: UserRole;
   activeUserName: string;
   project: ProjectInfo;
@@ -58,6 +60,7 @@ interface SupplierManagementProps {
     deliveryStatus: SupplierPurchaseOrder['deliveryStatus']
   ) => void;
   onUpdatePO?: (po: SupplierPurchaseOrder) => void;
+  onDeletePO?: (id: string) => void;
   onAddNotification?: (notif: Omit<NotificationItem, 'id' | 'timestamp' | 'isRead'>) => void;
   onAddAuditLog?: (action: string, details: string) => void;
 }
@@ -77,6 +80,7 @@ const CATEGORIES: { label: string; value: SupplierCategory | 'all' }[] = [
 export const SupplierManagement: React.FC<SupplierManagementProps> = ({
   suppliers,
   purchaseOrders,
+  contractorTransactions = [],
   userRole,
   activeUserName,
   project,
@@ -86,9 +90,16 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
   onAddPurchaseOrder,
   onUpdatePOStatus,
   onUpdatePO,
+  onDeletePO,
   onAddNotification,
   onAddAuditLog,
 }) => {
+  const canManageProcurement =
+    userRole === 'Owner' ||
+    userRole === 'Direktur' ||
+    userRole === 'Kontraktor' ||
+    userRole === 'Site Manager' ||
+    userRole === 'Admin';
   const [activeSubTab, setActiveSubTab] = useState<'directory' | 'orders' | 'performance'>('directory');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<SupplierCategory | 'all'>('all');
@@ -327,10 +338,17 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
     const sup = suppliers.find((s) => s.id === poSupplierId) || suppliers[0];
     if (!sup || !poMaterialItem.trim()) return;
 
-    const poSeq = purchaseOrders.length + 1;
     const now = new Date();
     const yearMonth = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const poNumber = `PO-BKS/${yearMonth}-${String(poSeq).padStart(3, '0')}`;
+    const prefix = `PO-BKS/${yearMonth}-`;
+    let maxSeq = 0;
+    for (const existing of purchaseOrders) {
+      if (existing.poNumber?.startsWith(prefix)) {
+        const parsed = parseInt(existing.poNumber.slice(prefix.length).split('-')[0], 10);
+        if (Number.isFinite(parsed) && parsed > maxSeq) maxSeq = parsed;
+      }
+    }
+    const poNumber = `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
     const total = poQuantity * poUnitPrice;
 
     const newPO: SupplierPurchaseOrder = {
@@ -664,6 +682,14 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                   </button>
                   <button
                     onClick={async () => {
+                      const linkedCount = purchaseOrders.filter((p) => p.supplierId === supplier.id).length;
+                      if (linkedCount > 0) {
+                        showToast(
+                          `Supplier ${supplier.name} masih memiliki ${linkedCount} Purchase Order terkait. Hapus PO tersebut terlebih dahulu.`,
+                          'warning'
+                        );
+                        return;
+                      }
                       const confirmed = await confirmAction(
                         `Hapus rekanan supplier ${supplier.name}?`,
                         {
@@ -866,17 +892,59 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-center">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            po.paymentStatus === 'Lunas'
-                              ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
-                              : po.paymentStatus === 'DP Dibayar'
-                              ? 'bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300'
-                              : 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
-                          }`}
-                        >
-                          {po.paymentStatus}
-                        </span>
+                        <div className="flex flex-col items-center gap-1">
+                          {canManageProcurement ? (
+                            <select
+                              value={po.paymentStatus}
+                              onChange={(e) =>
+                                onUpdatePOStatus(
+                                  po.id,
+                                  e.target.value as SupplierPurchaseOrder['paymentStatus'],
+                                  po.deliveryStatus
+                                )
+                              }
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+                                po.paymentStatus === 'Lunas'
+                                  ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                                  : po.paymentStatus === 'DP Dibayar'
+                                  ? 'bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300'
+                                  : 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
+                              }`}
+                              title="Ubah status pembayaran PO (tersinkronisasi otomatis ke Arus Kas)"
+                            >
+                              <option value="Belum Lunas">Belum Lunas</option>
+                              <option value="DP Dibayar">DP Dibayar</option>
+                              <option value="Lunas">Lunas</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                po.paymentStatus === 'Lunas'
+                                  ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                                  : po.paymentStatus === 'DP Dibayar'
+                                  ? 'bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300'
+                                  : 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              {po.paymentStatus}
+                            </span>
+                          )}
+                          {(() => {
+                            const linkedTrx = contractorTransactions.filter(
+                              (t) => t.poId === po.id || t.notes?.includes(po.poNumber)
+                            );
+                            if (linkedTrx.length === 0) return null;
+                            return (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300"
+                                title={`Tersinkron ke ${linkedTrx.length} transaksi arus kas`}
+                              >
+                                <CheckCircle2 className="w-2.5 h-2.5" />
+                                <span>Kas ({linkedTrx.length})</span>
+                              </span>
+                            );
+                          })()}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-center">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
@@ -887,6 +955,28 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                             <FileText className="w-3 h-3" />
                             <span>Slip</span>
                           </button>
+
+                          {canManageProcurement && onDeletePO && (
+                            <button
+                              onClick={async () => {
+                                const confirmed = await confirmAction(
+                                  `Hapus Purchase Order ${po.poNumber} (${po.supplierName})? Transaksi arus kas yang terhubung tidak akan terhapus namun tautan PO akan dilepas.`,
+                                  {
+                                    title: 'Hapus Purchase Order',
+                                    confirmLabel: 'Hapus PO',
+                                    danger: true,
+                                  }
+                                );
+                                if (confirmed) {
+                                  onDeletePO(po.id);
+                                }
+                              }}
+                              className="p-1.5 rounded-md hover:bg-rose-50 dark:hover:bg-rose-900/30 text-slate-400 hover:text-rose-600 cursor-pointer transition-colors"
+                              title="Hapus Purchase Order"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {isOverdue && (
                             <button

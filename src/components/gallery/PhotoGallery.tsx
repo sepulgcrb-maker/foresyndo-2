@@ -23,15 +23,19 @@ import {
   FileImage,
   ChevronLeft,
   ChevronRight,
+  Pencil,
+  Cloud,
+  HardDrive,
 } from 'lucide-react';
 import { ProgressCameraModal } from '../monitoring/ProgressCameraModal';
 import { SafeImage, ImageClarityMode } from '../common/SafeImage';
-import { showToast } from '../common/AppDialogHost';
+import { showToast, confirmAction } from '../common/AppDialogHost';
 import {
   IMAGES_BUCKET,
   uploadFileToSupabaseStorage,
   uploadDataUrlToSupabaseStorage,
   formatBytesSize,
+  isSupabaseStorageUrl,
 } from '../../lib/supabaseStorage';
 
 interface PhotoGalleryProps {
@@ -40,6 +44,8 @@ interface PhotoGalleryProps {
   permissions?: RolePermissions;
   activeUserName?: string;
   onAddPhoto: (photo: Omit<PhotoItem, 'id'>) => void;
+  onUpdatePhoto?: (photo: PhotoItem) => void;
+  onDeletePhoto?: (id: string) => void;
 }
 
 export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
@@ -48,6 +54,8 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   permissions,
   activeUserName,
   onAddPhoto,
+  onUpdatePhoto,
+  onDeletePhoto,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<PhotoCategory | 'Semua'>('Semua');
   const [lightboxPhoto, setLightboxPhoto] = useState<PhotoItem | null>(null);
@@ -64,6 +72,7 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   const [photoSourceType, setPhotoSourceType] = useState<'camera' | 'gallery' | 'url' | null>(null);
   const [showUrlField, setShowUrlField] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [editingPhoto, setEditingPhoto] = useState<PhotoItem | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -161,6 +170,111 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
       userRole === 'Site Manager' ||
       userRole === 'Direktur' ||
       userRole === 'Admin');
+
+  const isPrivilegedRole =
+    userRole === 'Owner' ||
+    userRole === 'Direktur' ||
+    userRole === 'Konsultan' ||
+    userRole === 'Admin';
+
+  const canManagePhoto = (photo: PhotoItem): boolean => {
+    if (!canUpload) return false;
+    if (isPrivilegedRole) return true;
+    const uploader = (photo.uploadedBy || '').toLowerCase();
+    const active = (activeUserName || '').toLowerCase();
+    const roleLower = userRole.toLowerCase();
+    return (
+      (active && uploader.includes(active)) ||
+      uploader.includes(roleLower) ||
+      uploader.includes('kontraktor') ||
+      uploader.includes('site manager')
+    );
+  };
+
+  const isStoredInSupabase = (photo: PhotoItem): boolean =>
+    Boolean(photo.storagePath || isSupabaseStorageUrl(photo.url));
+
+  const renderStorageBadge = (photo: PhotoItem) => {
+    const inCloud = isStoredInSupabase(photo);
+    return (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border backdrop-blur-md ${
+          inCloud
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+            : 'bg-amber-500/20 text-amber-200 border-amber-500/40'
+        }`}
+        title={
+          inCloud
+            ? 'File gambar tersimpan di Supabase Storage'
+            : 'File gambar tersimpan lokal / tautan eksternal'
+        }
+      >
+        {inCloud ? <Cloud className="w-2.5 h-2.5" /> : <HardDrive className="w-2.5 h-2.5" />}
+        {inCloud ? 'Storage' : 'Lokal'}
+      </span>
+    );
+  };
+
+  const resetPhotoForm = () => {
+    setEditingPhoto(null);
+    setPhotoSourceType(null);
+    setShowUrlField(false);
+    setNewPhoto({
+      date: new Date().toISOString().split('T')[0],
+      category: 'Progress Hari Ini',
+      title: '',
+      url: '',
+      uploadedBy: defaultUploader,
+      notes: '',
+    });
+  };
+
+  const handleOpenEditPhoto = (photo: PhotoItem, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setEditingPhoto(photo);
+    setNewPhoto({
+      date: photo.date,
+      category: photo.category,
+      title: photo.title,
+      url: photo.url,
+      uploadedBy: photo.uploadedBy,
+      notes: photo.notes || '',
+      storageBucket: photo.storageBucket,
+      storagePath: photo.storagePath,
+      mimeType: photo.mimeType,
+      fileSize: photo.fileSize,
+      dailyLogId: photo.dailyLogId,
+    });
+    const rawUrl = String(photo.url || '');
+    setPhotoSourceType(
+      isSupabaseStorageUrl(rawUrl)
+        ? 'gallery'
+        : rawUrl.startsWith('http')
+        ? 'url'
+        : 'gallery'
+    );
+    setLightboxPhoto(null);
+    setIsUploadModalOpen(true);
+  };
+
+  const handleConfirmDeletePhoto = async (photo: PhotoItem, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!onDeletePhoto) return;
+    const confirmed = await confirmAction(
+      `Hapus foto "${photo.title}" (${photo.date}) dari galeri dan Supabase?`,
+      {
+        title: 'Hapus Foto Dokumentasi',
+        confirmLabel: 'Ya, Hapus Foto',
+        danger: true,
+      }
+    );
+    if (!confirmed) return;
+    onDeletePhoto(photo.id);
+    if (lightboxPhoto?.id === photo.id) {
+      setLightboxPhoto(null);
+    }
+    showToast('Foto dokumentasi berhasil dihapus.', 'success');
+  };
 
   // Open camera directly from header
   const handleOpenDirectCamera = () => {
@@ -272,18 +386,19 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   const handleUploadSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPhoto.title || !newPhoto.url) return;
-    onAddPhoto(newPhoto);
+    if (editingPhoto && onUpdatePhoto) {
+      onUpdatePhoto({
+        ...editingPhoto,
+        ...newPhoto,
+        id: editingPhoto.id,
+      });
+      showToast('Data foto dokumentasi berhasil diperbarui.', 'success');
+    } else {
+      onAddPhoto(newPhoto);
+      showToast('Foto baru berhasil ditambahkan ke galeri.', 'success');
+    }
     setIsUploadModalOpen(false);
-    setPhotoSourceType(null);
-    setShowUrlField(false);
-    setNewPhoto({
-      date: new Date().toISOString().split('T')[0],
-      category: 'Progress Hari Ini',
-      title: '',
-      url: '',
-      uploadedBy: defaultUploader,
-      notes: '',
-    });
+    resetPhotoForm();
   };
 
   const handleDownload = (photo: PhotoItem) => {
@@ -323,6 +438,7 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
 
             <button
               onClick={() => {
+                resetPhotoForm();
                 setIsUploadModalOpen(true);
               }}
               className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all shrink-0 cursor-pointer"
@@ -373,6 +489,33 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
               <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-md text-orange-400 text-[10px] font-bold border border-slate-700">
                 {photo.category}
               </span>
+              <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                {renderStorageBadge(photo)}
+              </div>
+              {canManagePhoto(photo) && (onUpdatePhoto || onDeletePhoto) && (
+                <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity z-10">
+                  {onUpdatePhoto && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleOpenEditPhoto(photo, e)}
+                      className="p-1.5 rounded-lg bg-slate-900/85 hover:bg-amber-500 text-white border border-slate-700/80 backdrop-blur-md transition-colors cursor-pointer"
+                      title="Edit Detail / Ganti Foto"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {onDeletePhoto && (
+                    <button
+                      type="button"
+                      onClick={(e) => void handleConfirmDeletePhoto(photo, e)}
+                      className="p-1.5 rounded-lg bg-slate-900/85 hover:bg-rose-600 text-white border border-slate-700/80 backdrop-blur-md transition-colors cursor-pointer"
+                      title="Hapus Foto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Content Details */}
@@ -392,8 +535,8 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                 <span className="flex items-center gap-1">
                   <Calendar className="w-3 h-3 text-orange-400" /> {photo.date}
                 </span>
-                <span className="flex items-center gap-1">
-                  <User className="w-3 h-3 text-slate-400" /> {photo.uploadedBy}
+                <span className="flex items-center gap-1 truncate max-w-[55%]">
+                  <User className="w-3 h-3 text-slate-400 shrink-0" /> <span className="truncate">{photo.uploadedBy}</span>
                 </span>
               </div>
             </div>
@@ -635,10 +778,11 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
               {/* Bottom Info & Download Bar */}
               <div className="p-4 sm:p-5 bg-slate-950 border-t border-slate-800 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 z-20">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <span className="px-2.5 py-0.5 rounded-full bg-orange-500/20 text-orange-400 text-xs font-bold border border-orange-500/30">
                       {lightboxPhoto.category}
                     </span>
+                    {renderStorageBadge(lightboxPhoto)}
                     <span className="text-xs text-slate-400">{lightboxPhoto.date}</span>
                     <span className="text-slate-600">&bull;</span>
                     <span className="text-xs text-slate-400">Oleh: <strong className="text-slate-200">{lightboxPhoto.uploadedBy}</strong></span>
@@ -649,10 +793,28 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                  {canManagePhoto(lightboxPhoto) && onUpdatePhoto && (
+                    <button
+                      onClick={(e) => handleOpenEditPhoto(lightboxPhoto, e)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                      title="Edit Detail / Ganti Foto"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                  )}
+                  {canManagePhoto(lightboxPhoto) && onDeletePhoto && (
+                    <button
+                      onClick={(e) => void handleConfirmDeletePhoto(lightboxPhoto, e)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-rose-600/25 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                      title="Hapus Foto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus
+                    </button>
+                  )}
                   <button
                     onClick={() => handleDownload(lightboxPhoto)}
-                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all cursor-pointer"
+                    className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all cursor-pointer"
                     title="Unduh Berkas Foto Resolusi Penuh"
                   >
                     <Download className="w-4 h-4" /> Download Foto HD
@@ -664,19 +826,23 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
         );
       })()}
 
-      {/* Upload Modal */}
+      {/* Upload / Edit Modal */}
       {isUploadModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl p-6 shadow-2xl relative my-6">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-xl bg-orange-500/10 text-orange-500">
-                  <Camera className="w-5 h-5" />
+                  {editingPhoto ? <Pencil className="w-5 h-5" /> : <Camera className="w-5 h-5" />}
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">Upload Foto Dokumentasi Proyek</h3>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">
+                    {editingPhoto ? 'Edit Foto Dokumentasi Proyek' : 'Upload Foto Dokumentasi Proyek'}
+                  </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Bisa foto langsung dari site atau unggah dari galeri ponsel / komputer
+                    {editingPhoto
+                      ? 'Perbarui judul, kategori, tanggal, catatan, atau ganti gambar'
+                      : 'Bisa foto langsung dari site atau unggah dari galeri ponsel / komputer'}
                   </p>
                 </div>
               </div>
@@ -684,7 +850,7 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                 type="button"
                 onClick={() => {
                   setIsUploadModalOpen(false);
-                  handleClearPhoto();
+                  resetPhotoForm();
                 }}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
@@ -906,7 +1072,7 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                   type="button"
                   onClick={() => {
                     setIsUploadModalOpen(false);
-                    handleClearPhoto();
+                    resetPhotoForm();
                   }}
                   className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold transition-colors"
                 >
@@ -917,7 +1083,12 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                   disabled={!newPhoto.url || !newPhoto.title || isUploadingPhoto}
                   className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-black flex items-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all cursor-pointer"
                 >
-                  <CheckCircle2 className="w-4 h-4" /> {isUploadingPhoto ? 'Mengunggah ke Supabase...' : 'Simpan ke Galeri'}
+                  <CheckCircle2 className="w-4 h-4" />{' '}
+                  {isUploadingPhoto
+                    ? 'Mengunggah ke Supabase...'
+                    : editingPhoto
+                    ? 'Simpan Perubahan'
+                    : 'Simpan ke Galeri'}
                 </button>
               </div>
             </form>
