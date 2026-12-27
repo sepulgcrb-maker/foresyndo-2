@@ -38,6 +38,8 @@ import {
   Ban,
   FolderPlus,
   Filter,
+  Trash2,
+  ShoppingCart,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { BarcodeSVG } from '../common/BarcodeSVG';
@@ -54,8 +56,12 @@ interface MaterialMonitoringProps {
   project?: ProjectInfo;
   userRole: UserRole;
   permissions?: RolePermissions;
+  customCategoriesProp?: string[];
+  onSyncCustomCategories?: (cats: string[]) => void;
   onAddMaterial: (mat: Omit<MaterialItem, 'id'>) => void;
   onUpdateMaterial: (mat: MaterialItem) => void;
+  onDeleteMaterial?: (id: string) => void;
+  onCreatePOFromMaterial?: (mat: MaterialItem, suggestedQty?: number) => void;
   onAddAuditLog?: (action: string, details: string) => void;
 }
 
@@ -65,8 +71,12 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
   project,
   userRole,
   permissions,
+  customCategoriesProp,
+  onSyncCustomCategories,
   onAddMaterial,
   onUpdateMaterial,
+  onDeleteMaterial,
+  onCreatePOFromMaterial,
   onAddAuditLog,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'inventory' | 'projection'>('projection');
@@ -96,6 +106,14 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
 
   const canApprove =
     userRole === 'Konsultan' || userRole === 'Admin' || userRole === 'Owner' || userRole === 'Direktur';
+  const canManageMaterial =
+    permissions?.canManageMaterial ??
+    (userRole === 'Owner' ||
+      userRole === 'Direktur' ||
+      userRole === 'Konsultan' ||
+      userRole === 'Kontraktor' ||
+      userRole === 'Site Manager' ||
+      userRole === 'Admin');
 
   // Material Categories Management State
   const DEFAULT_MATERIAL_CATEGORIES = [
@@ -109,6 +127,9 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
   ];
 
   const [customCategories, setCustomCategories] = useState<string[]>(() => {
+    if (Array.isArray(customCategoriesProp) && customCategoriesProp.length > 0) {
+      return customCategoriesProp;
+    }
     try {
       const saved = localStorage.getItem('FORESYNDO_CUSTOM_MATERIAL_CATEGORIES');
       return saved ? JSON.parse(saved) : [];
@@ -116,6 +137,13 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
       return [];
     }
   });
+
+  // Sync when remote Supabase categories arrive
+  React.useEffect(() => {
+    if (Array.isArray(customCategoriesProp)) {
+      setCustomCategories(customCategoriesProp);
+    }
+  }, [customCategoriesProp]);
 
   // Listen to cross-browser / remote sync category updates
   React.useEffect(() => {
@@ -160,6 +188,7 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
     if (!customCategories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
       const updated = [...customCategories, trimmed];
       setCustomCategories(updated);
+      onSyncCustomCategories?.(updated);
       try {
         localStorage.setItem('FORESYNDO_CUSTOM_MATERIAL_CATEGORIES', JSON.stringify(updated));
         window.dispatchEvent(new Event('foresyndo_categories_updated'));
@@ -177,6 +206,7 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
       (c) => c.toLowerCase() !== catToDelete.toLowerCase()
     );
     setCustomCategories(updated);
+    onSyncCustomCategories?.(updated);
     try {
       localStorage.setItem('FORESYNDO_CUSTOM_MATERIAL_CATEGORIES', JSON.stringify(updated));
       window.dispatchEvent(new Event('foresyndo_categories_updated'));
@@ -1042,26 +1072,51 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
                           )}
                         </td>
 
-                        {/* QR & Barcode Action Button */}
+                        {/* QR, Barcode, Buat PO & Delete Action Buttons */}
                         <td className="py-3 px-3 text-center">
-                          {m.approvalStatus === 'Menunggu Approval' ? (
-                            <button
-                              onClick={() => setSelectedApprovalMaterial(m)}
-                              className="px-2 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500 text-amber-700 hover:text-white font-bold text-[10px] flex items-center justify-center gap-1 border border-amber-500/30 transition-all w-full cursor-pointer"
-                              title="Barcode belum aktif sebelum disetujui Konsultan MK"
-                            >
-                              <Lock className="w-3 h-3 text-amber-600" /> Barcode Terkunci
-                            </button>
-                          ) : m.approvalStatus === 'Ditolak' ? (
-                            <span className="text-[10px] text-slate-400 italic">Izin Dibatalkan</span>
-                          ) : (
-                            <button
-                              onClick={() => setSelectedQrMaterial(m)}
-                              className="px-2.5 py-1.5 rounded-xl bg-orange-500/10 hover:bg-orange-500 text-orange-600 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1 border border-orange-500/20 transition-all w-full cursor-pointer"
-                            >
-                              <QrCode className="w-3.5 h-3.5" /> Label &amp; Stok
-                            </button>
-                          )}
+                          <div className="flex flex-col gap-1.5 items-stretch">
+                            {m.approvalStatus === 'Menunggu Approval' ? (
+                              <button
+                                onClick={() => setSelectedApprovalMaterial(m)}
+                                className="px-2 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500 text-amber-700 hover:text-white font-bold text-[10px] flex items-center justify-center gap-1 border border-amber-500/30 transition-all w-full cursor-pointer"
+                                title="Barcode belum aktif sebelum disetujui Konsultan MK"
+                              >
+                                <Lock className="w-3 h-3 text-amber-600" /> Barcode Terkunci
+                              </button>
+                            ) : m.approvalStatus === 'Ditolak' ? (
+                              <span className="text-[10px] text-slate-400 italic">Izin Dibatalkan</span>
+                            ) : (
+                              <button
+                                onClick={() => setSelectedQrMaterial(m)}
+                                className="px-2.5 py-1.5 rounded-xl bg-orange-500/10 hover:bg-orange-500 text-orange-600 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1 border border-orange-500/20 transition-all w-full cursor-pointer"
+                              >
+                                <QrCode className="w-3.5 h-3.5" /> Label &amp; Stok
+                              </button>
+                            )}
+
+                            <div className="flex items-center justify-center gap-1">
+                              {isLow && canManageMaterial && onCreatePOFromMaterial && (
+                                <button
+                                  type="button"
+                                  onClick={() => onCreatePOFromMaterial(m)}
+                                  title="Buat Draft PO otomatis ke Supplier untuk material stok menipis"
+                                  className="flex-1 px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <ShoppingCart className="w-3 h-3" /> Buat PO
+                                </button>
+                              )}
+                              {canManageMaterial && onDeleteMaterial && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteMaterial(m.id)}
+                                  title="Hapus material"
+                                  className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1659,7 +1714,7 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
                   </label>
                   <input
                     type="text"
-                    placeholder="LOT-202609-01"
+                    placeholder="LOT-202701-01"
                     value={newMat.batchNumber || ''}
                     onChange={(e) => setNewMat({ ...newMat, batchNumber: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
@@ -1724,7 +1779,7 @@ export const MaterialMonitoring: React.FC<MaterialMonitoringProps> = ({
                         </label>
                         <input
                           type="text"
-                          placeholder="Contoh: BAPM-MK-2026-098"
+                          placeholder="Contoh: BAPM-MK-2027-098"
                           value={newMatBapmRef}
                           onChange={(e) => setNewMatBapmRef(e.target.value)}
                           className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"

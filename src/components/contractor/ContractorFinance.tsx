@@ -124,8 +124,8 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
   // Realized Termin from Owner
   const terminReceivedFromOwner = useMemo(() => {
     return paymentTerms
-      .filter((term) => term.status === 'Paid')
-      .reduce((acc, term) => acc + term.amount, 0);
+      .filter((term) => term.status === 'Dibayar')
+      .reduce((acc, term) => acc + Number(term.netPayableValue || term.grossValue || 0), 0);
   }, [paymentTerms]);
 
   // Expenses Breakdown by category
@@ -418,7 +418,7 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
           >
             <span>Pencairan Termin Owner</span>
             <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 text-[10px] font-bold">
-              {paymentTerms.filter((p) => p.status === 'Paid').length} Cair
+              {paymentTerms.filter((p) => p.status === 'Dibayar').length} Cair
             </span>
           </button>
         </div>
@@ -700,45 +700,58 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {paymentTerms.map((term) => (
-              <div
-                key={term.termNumber}
-                className={`p-4 rounded-xl border transition-all ${
-                  term.status === 'Paid'
-                    ? 'border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20'
-                    : term.status === 'Verified'
-                    ? 'border-blue-200 dark:border-blue-800/60 bg-blue-50/40 dark:bg-blue-950/20'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                    TERMIN {term.termNumber} ({term.percentage}%)
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      term.status === 'Paid'
-                        ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
-                        : term.status === 'Verified'
-                        ? 'bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300'
-                        : 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
-                    }`}
-                  >
-                    {term.status === 'Paid' ? 'Sudah Cair' : term.status === 'Verified' ? 'Siap Dicairkan' : 'Proses Pengajuan'}
-                  </span>
-                </div>
+            {paymentTerms.map((term) => {
+              const netAmount = Number(term.netPayableValue || term.grossValue || 0);
+              const isPaid = term.status === 'Dibayar';
+              const isWaiting = term.status === 'Menunggu Approval';
 
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white mt-2">{term.title}</h4>
-                <p className="text-base font-black text-slate-900 dark:text-white font-mono mt-1">
-                  {formatIDR(term.amount)}
-                </p>
+              return (
+                <div
+                  key={term.termNumber}
+                  className={`p-4 rounded-xl border transition-all ${
+                    isPaid
+                      ? 'border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20'
+                      : isWaiting
+                      ? 'border-blue-200 dark:border-blue-800/60 bg-blue-50/40 dark:bg-blue-950/20'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                      TERMIN {term.termNumber} ({term.termValuePercent}%)
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        isPaid
+                          ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                          : isWaiting
+                          ? 'bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300'
+                          : 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {isPaid ? 'Sudah Cair' : isWaiting ? 'Menunggu Approval' : 'Belum Dibayar'}
+                    </span>
+                  </div>
 
-                <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-800 text-[11px] text-slate-500 space-y-1">
-                  <p>Syarat Progres Fisik: <strong>{term.targetProgress}%</strong></p>
-                  {term.paymentDate && <p>Tgl Pencairan: <strong className="text-emerald-600">{term.paymentDate}</strong></p>}
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white mt-2">{term.title}</h4>
+                  <p className="text-base font-black text-slate-900 dark:text-white font-mono mt-1">
+                    {formatIDR(netAmount)}
+                  </p>
+                  {term.grossValue > 0 && term.grossValue !== netAmount && (
+                    <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                      Bruto: {formatIDR(term.grossValue)}
+                      {term.retentionValue > 0 ? ` • Retensi: ${formatIDR(term.retentionValue)}` : ''}
+                    </p>
+                  )}
+
+                  <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-800 text-[11px] text-slate-500 space-y-1">
+                    <p>Syarat Progres Fisik: <strong>{term.targetProgressPercent}%</strong></p>
+                    {term.paymentDate && <p>Tgl Pencairan: <strong className="text-emerald-600">{term.paymentDate}</strong></p>}
+                    {term.approvedBy && <p>Disetujui: <strong>{term.approvedBy}</strong></p>}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

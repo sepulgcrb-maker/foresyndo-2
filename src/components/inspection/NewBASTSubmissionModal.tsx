@@ -130,7 +130,7 @@ export const NewBASTSubmissionModal: React.FC<NewBASTSubmissionModalProps> = ({
         id: 'att-2',
         name: 'Laporan Hasil Uji Laboratorium & Komisioning (T&C)',
         description: 'Hasil uji kuat tekan beton K-350, uji tarik besi, Megger Test elektrikal, uji tekan instalasi pipa',
-        fileReference: 'TC-LAB-REPORT-FINAL-2026.pdf',
+        fileReference: 'TC-LAB-REPORT-FINAL-2028.pdf',
         isCompleted: true,
         verifiedByMK: true,
         required: true,
@@ -384,7 +384,7 @@ export const NewBASTSubmissionModal: React.FC<NewBASTSubmissionModalProps> = ({
       stage: hasContractorSign && hasConsultantSign ? 'joint_inspection' : 'submitted',
       attachments,
       punchList: currentSubmission?.punchList || [],
-      bastNumber: `BAST-1/FGI/${project.contractNumber}/2026`,
+      bastNumber: `BAST-1/FGI/${project.contractNumber}/2028`,
       handoverDate: targetHandoverDate,
       maintenancePeriodDays: maintenanceDays,
       maintenanceEndDate,
@@ -717,7 +717,7 @@ export const NewBASTSubmissionModal: React.FC<NewBASTSubmissionModalProps> = ({
                       type="text"
                       value={submissionNumber}
                       onChange={(e) => setSubmissionNumber(e.target.value)}
-                      placeholder="e.g. 042/SP-BAST1/FGI-KTR/IX/2026"
+                      placeholder="e.g. 042/SP-BAST1/FGI-KTR/I/2028"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
                     />
                     <FileText className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />

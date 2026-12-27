@@ -91,7 +91,7 @@ export const MaterialApprovalModal: React.FC<MaterialApprovalModalProps> = ({
   const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
   const [consultantName, setConsultantName] = useState(defaultConsultantName);
   const [docRef, setDocRef] = useState(
-    material.inspectionDocRef || `BAPM-2026/MK/${material.id.replace('MAT-', '')}`
+    material.inspectionDocRef || `BAPM-2027/MK/${material.id.replace('MAT-', '')}`
   );
   const [locationRack, setLocationRack] = useState(
     material.locationRack && !material.locationRack.includes('Transit')
@@ -114,7 +114,7 @@ export const MaterialApprovalModal: React.FC<MaterialApprovalModalProps> = ({
   // Sync state when material changes
   useEffect(() => {
     if (material) {
-      setDocRef(material.inspectionDocRef || `BAPM-2026/MK/${material.id.replace('MAT-', '')}`);
+      setDocRef(material.inspectionDocRef || `BAPM-2027/MK/${material.id.replace('MAT-', '')}`);
       if (material.locationRack && !material.locationRack.includes('Transit')) {
         setLocationRack(material.locationRack);
       }
@@ -429,7 +429,7 @@ export const MaterialApprovalModal: React.FC<MaterialApprovalModalProps> = ({
                         value={docRef}
                         onChange={(e) => setDocRef(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-mono"
-                        placeholder="Contoh: BAPM-2026/MK/09-08"
+                        placeholder="Contoh: BAPM-2027/MK/01-08"
                         required
                       />
                     </div>

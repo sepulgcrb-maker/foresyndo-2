@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Layers,
   Wallet,
+  Edit3,
 } from 'lucide-react';
 import { formatIDR, calculateFinancialSummary, calculatePhysicalProgress } from '../../utils/calculations';
 import { generateTerminPDF, generateTerminVoucherPDF } from '../../utils/exportEngine';
@@ -46,6 +47,15 @@ interface TerminPaymentsProps {
     approvedBy?: string,
     paymentType?: PaymentTermType
   ) => void;
+  onUpdateTermDetails?: (
+    termNumber: number,
+    details: {
+      invoiceNumber?: string;
+      dueDate?: string;
+      notes?: string;
+      bapReference?: string;
+    }
+  ) => void;
   onSwitchPaymentScheme?: (newTerms: PaymentTerm[], schemeLabel: string) => void;
   onApplyProgress25?: () => void;
 }
@@ -59,6 +69,7 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
   userRole,
   permissions,
   onUpdateTermStatus,
+  onUpdateTermDetails,
   onSwitchPaymentScheme,
   onApplyProgress25,
 }) => {
@@ -72,6 +83,11 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
   const [schemeNotice, setSchemeNotice] = useState<string | null>(null);
+  const [editingTerm, setEditingTerm] = useState<PaymentTerm | null>(null);
+  const [editInvoice, setEditInvoice] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editBapRef, setEditBapRef] = useState('');
+  const [editNotes, setEditNotes] = useState('');
 
   const inferTermType = (term: PaymentTerm): PaymentTermType => {
     if (term.paymentType) return term.paymentType;
@@ -151,6 +167,27 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
 
   const canApprove = permissions ? permissions.canApproveTermin : isOwner;
   const canInputPayment = permissions ? permissions.canSubmitTermin : isKontraktor || isOwner;
+  const canEditTermDetails = isOwner || isKonsultan || isKontraktor;
+
+  const openEditTermModal = (term: PaymentTerm) => {
+    setEditingTerm(term);
+    setEditInvoice(term.invoiceNumber || '');
+    setEditDueDate(term.dueDate || '');
+    setEditBapRef(term.bapReference || '');
+    setEditNotes(term.notes || '');
+  };
+
+  const handleSaveTermDetails = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTerm || !onUpdateTermDetails) return;
+    onUpdateTermDetails(editingTerm.termNumber, {
+      invoiceNumber: editInvoice.trim() || undefined,
+      dueDate: editDueDate || undefined,
+      bapReference: editBapRef.trim() || undefined,
+      notes: editNotes.trim() || undefined,
+    });
+    setEditingTerm(null);
+  };
 
   const openPaymentModal = (term: PaymentTerm) => {
     setSelectedPaymentTypeInput(inferTermType(term));
@@ -503,6 +540,12 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
                       {term.bapReference && (
                         <> &bull; Dokumen: <strong className="text-slate-700 dark:text-slate-300">{term.bapReference}</strong></>
                       )}
+                      {term.invoiceNumber && (
+                        <> &bull; Invoice: <strong className="font-mono text-indigo-600 dark:text-indigo-400">{term.invoiceNumber}</strong></>
+                      )}
+                      {term.dueDate && (
+                        <> &bull; Jatuh Tempo: <strong className="text-amber-600 dark:text-amber-400">{term.dueDate}</strong></>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -585,6 +628,17 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
                       <Upload className="w-4 h-4" /> {isOwner ? 'Input Pembayaran / Bukti' : 'Ajukan Tagihan Termin'}
                     </button>
                   )}
+
+                  {canEditTermDetails && onUpdateTermDetails && (
+                    <button
+                      type="button"
+                      onClick={() => openEditTermModal(term)}
+                      title="Edit No. Invoice, BAP, jatuh tempo, dan catatan termin"
+                      className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 text-slate-700 dark:text-slate-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" /> Edit Detail
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -608,6 +662,87 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
           </div>
         )}
       </div>
+
+      {/* Edit Term Details Modal (Invoice, Due Date, BAP, Notes) */}
+      {editingTerm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <button
+              type="button"
+              onClick={() => setEditingTerm(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">
+              Edit Detail Termin {editingTerm.termNumber}
+            </h3>
+            <p className="text-xs text-slate-500 mb-4">{editingTerm.title}</p>
+
+            <form onSubmit={handleSaveTermDetails} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Nomor Invoice / Tagihan</label>
+                <input
+                  type="text"
+                  placeholder="Contoh: INV-BKS/2027/01-001"
+                  value={editInvoice}
+                  onChange={(e) => setEditInvoice(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Referensi BAP / Dokumen</label>
+                <input
+                  type="text"
+                  placeholder="Contoh: BAP Progres 1 / BAST-1"
+                  value={editBapRef}
+                  onChange={(e) => setEditBapRef(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Tanggal Jatuh Tempo</label>
+                <input
+                  type="date"
+                  value={editDueDate}
+                  onChange={(e) => setEditDueDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Catatan</label>
+                <textarea
+                  rows={3}
+                  placeholder="Catatan verifikasi MK, nomor faktur pajak, atau keterangan transfer..."
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingTerm(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 font-semibold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
+                >
+                  Simpan Detail
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Upload Bukti Transfer Modal with DP / Progres / Retensi Selector */}
       {uploadProofModalTerm && (

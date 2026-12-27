@@ -64,7 +64,7 @@ export const INITIAL_BAST_ATTACHMENTS: BASTAttachmentChecklist[] = [
     id: 'att-3',
     name: 'Berita Acara Testing & Commissioning (T&C)',
     description: 'Hasil uji beban trafo, genset 250kVA, instalasi fire alarm, elevator, dan pompa hydran',
-    fileReference: 'TC-REPORT-MEP-2026.pdf',
+    fileReference: 'TC-REPORT-MEP-2028.pdf',
     isCompleted: true,
     verifiedByMK: true,
     required: true,
@@ -321,7 +321,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
       return;
     }
 
-    const recNo = `REK-PHO/MK/${project.contractNumber}/2026`;
+    const recNo = `REK-PHO/MK/${project.contractNumber}/2028`;
     const updated: BASTSubmissionData = {
       ...submission,
       stage: 'mk_recommended',
@@ -1450,7 +1450,7 @@ export const ContractorBASTWorkflow: React.FC<ContractorBASTWorkflowProps> = ({
                 type="text"
                 value={submission.submissionNumber}
                 onChange={(e) => onUpdateSubmission({ ...submission, submissionNumber: e.target.value })}
-                placeholder="Contoh: 042/FGI-KONT/BAST-1/IX/2026"
+                placeholder="Contoh: 042/FGI-KONT/BAST-1/I/2028"
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono font-bold text-slate-900 dark:text-white"
               />
             </div>

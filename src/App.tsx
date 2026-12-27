@@ -347,6 +347,40 @@ export default function App() {
       null
     );
 
+  const [bastInspections, setBastInspections] =
+    useState<Record<string, any> | undefined>(undefined);
+
+  const [bastDocumentData, setBastDocumentData] =
+    useState<Record<string, any> | undefined>(undefined);
+
+  const handleSyncBastInspections = useCallback(
+    (next: Record<string, any>) => {
+      setBastInspections((prev) => {
+        try {
+          if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleSyncBastDocumentData = useCallback(
+    (next: Record<string, any>) => {
+      setBastDocumentData((prev) => {
+        try {
+          if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
+
   // ============================================================
   // MODALS
   // ============================================================
@@ -598,6 +632,27 @@ export default function App() {
     setCustomCategories,
   ] = useState<string[]>([]);
 
+  const [
+    customMaterialCategories,
+    setCustomMaterialCategories,
+  ] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('FORESYNDO_CUSTOM_MATERIAL_CATEGORIES');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleSyncCustomMaterialCategories = useCallback((nextCats: string[]) => {
+    setCustomMaterialCategories(nextCats);
+    try {
+      localStorage.setItem('FORESYNDO_CUSTOM_MATERIAL_CATEGORIES', JSON.stringify(nextCats));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
   // ============================================================
   // CORE PROJECT DATA
   //
@@ -841,12 +896,93 @@ export default function App() {
     }
   };
 
+  const syncMaterialStockFromPO = (
+    po: SupplierPurchaseOrder,
+    previousDeliveryStatus?: SupplierPurchaseOrder['deliveryStatus']
+  ) => {
+    const isCompleted =
+      po.deliveryStatus === 'Diterima Lengkap' || po.deliveryStatus === 'Selesai';
+    const wasCompleted =
+      previousDeliveryStatus === 'Diterima Lengkap' ||
+      previousDeliveryStatus === 'Selesai';
+    if (!isCompleted || wasCompleted) return;
+    const qty = Number(po.quantity || 0);
+    if (qty <= 0) return;
+
+    const normalize = (value: string) =>
+      String(value || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const poNorm = normalize(po.materialItem);
+    const poTokens = poNorm.split(' ').filter((tok) => tok.length >= 3);
+
+    let matchedMaterial: MaterialItem | undefined = materials.find(
+      (m) => normalize(m.name) === poNorm
+    );
+
+    if (!matchedMaterial && poNorm) {
+      matchedMaterial = materials.find((m) => {
+        const matNorm = normalize(m.name);
+        return matNorm.includes(poNorm) || poNorm.includes(matNorm);
+      });
+    }
+
+    if (!matchedMaterial && poTokens.length > 0) {
+      let bestScore = 0;
+      for (const m of materials) {
+        const matTokens = new Set(
+          normalize(m.name)
+            .split(' ')
+            .filter((tok) => tok.length >= 3)
+        );
+        const hits = poTokens.filter((tok) => matTokens.has(tok)).length;
+        const score = hits / Math.min(poTokens.length, Math.max(matTokens.size, 1));
+        if (hits >= 1 && score >= 0.5 && score > bestScore) {
+          bestScore = score;
+          matchedMaterial = m;
+        }
+      }
+    }
+
+    if (!matchedMaterial) {
+      showToast(
+        `PO ${po.poNumber} diterima lengkap. Tidak ditemukan item material serupa untuk "${po.materialItem}" — silakan tambah stok manual di Monitoring Material.`,
+        'info'
+      );
+      return;
+    }
+
+    const updatedStock = Number(matchedMaterial.stockRemaining || 0) + qty;
+    const updatedMat: MaterialItem = {
+      ...matchedMaterial,
+      stockRemaining: updatedStock,
+      arrivalDate: po.deliveryDate || new Date().toISOString().split('T')[0],
+      supplier: po.supplierName || matchedMaterial.supplier,
+    };
+
+    setMaterials((prev) =>
+      prev.map((m) => (m.id === updatedMat.id ? updatedMat : m))
+    );
+    addAuditLog(
+      'Sinkronisasi Stok PO',
+      `PO ${po.poNumber} (${po.deliveryStatus}) otomatis menambah stok "${matchedMaterial.name}" +${qty} ${po.unit || matchedMaterial.unit} (Sisa: ${updatedStock} ${matchedMaterial.unit}).`
+    );
+    showToast(
+      `Stok "${matchedMaterial.name}" bertambah +${qty} ${po.unit || matchedMaterial.unit} dari ${po.poNumber}.`,
+      'success'
+    );
+  };
+
   const handleAddPurchaseOrder = (po: SupplierPurchaseOrder) => {
     const projectId = project.id || PROJECT_ID;
     lastLocalProcurementMutationRef.current = Date.now();
     const nextPOs = [po, ...purchaseOrders];
     setPurchaseOrders(nextPOs);
     setSuppliers((prev) => recomputeSupplierStats(prev, nextPOs));
+    syncMaterialStockFromPO(po, undefined);
     void upsertPurchaseOrderToSupabase(po, projectId).then(async (res) => {
       if (!res.success && res.errorCode) {
         showToast(`Gagal menyimpan PO ke Supabase: ${res.errorMessage}`, 'warning');
@@ -875,6 +1011,7 @@ export default function App() {
     const nextPOs = purchaseOrders.map((po) => (po.id === id ? updatedPO : po));
     setPurchaseOrders(nextPOs);
     setSuppliers((prev) => recomputeSupplierStats(prev, nextPOs));
+    syncMaterialStockFromPO(updatedPO, existing.deliveryStatus);
     void upsertPurchaseOrderToSupabase(updatedPO, projectId).then(async (res) => {
       if (!res.success && res.errorCode) {
         showToast(`Gagal memperbarui status PO di Supabase: ${res.errorMessage}`, 'warning');
@@ -887,11 +1024,13 @@ export default function App() {
   };
 
   const handleUpdatePO = (updatedPO: SupplierPurchaseOrder) => {
+    const existing = purchaseOrders.find((po) => po.id === updatedPO.id);
     const projectId = project.id || PROJECT_ID;
     lastLocalProcurementMutationRef.current = Date.now();
     const nextPOs = purchaseOrders.map((po) => (po.id === updatedPO.id ? updatedPO : po));
     setPurchaseOrders(nextPOs);
     setSuppliers((prev) => recomputeSupplierStats(prev, nextPOs));
+    syncMaterialStockFromPO(updatedPO, existing?.deliveryStatus);
     void upsertPurchaseOrderToSupabase(updatedPO, projectId).then(async (res) => {
       if (!res.success && res.errorCode) {
         showToast(`Gagal memperbarui PO di Supabase: ${res.errorMessage}`, 'warning');
@@ -1450,6 +1589,36 @@ export default function App() {
         );
       }
 
+      if (
+        Array.isArray(
+          remoteData.customMaterialCategories
+        )
+      ) {
+        setCustomMaterialCategories(remoteData.customMaterialCategories);
+        try {
+          localStorage.setItem(
+            'FORESYNDO_CUSTOM_MATERIAL_CATEGORIES',
+            JSON.stringify(remoteData.customMaterialCategories)
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      if (
+        remoteData.bastInspections &&
+        typeof remoteData.bastInspections === 'object'
+      ) {
+        setBastInspections(remoteData.bastInspections);
+      }
+
+      if (
+        remoteData.bastDocumentData &&
+        typeof remoteData.bastDocumentData === 'object'
+      ) {
+        setBastDocumentData(remoteData.bastDocumentData);
+      }
+
       console.log('[SUPABASE -> REACT] project_info loaded into state:', remoteData.projectInfo?.name);
       console.log('[SUPABASE -> REACT] work_items loaded into state:', remoteData.workItems?.length ?? 0);
       console.log('[SUPABASE -> REACT] daily_logs loaded into state:', remoteData.dailyLogs?.length ?? 0);
@@ -1710,6 +1879,8 @@ export default function App() {
          */
         customCategories,
 
+        customMaterialCategories,
+
         suppliers,
 
         purchaseOrders,
@@ -1722,6 +1893,10 @@ export default function App() {
         rolePins,
 
         stakeholderProfiles,
+
+        bastInspections,
+
+        bastDocumentData,
 
         syncedBy: `${
           currentRole
@@ -1746,12 +1921,15 @@ export default function App() {
       calendarEvents,
       notifications,
       customCategories,
+      customMaterialCategories,
       suppliers,
       purchaseOrders,
       contractorTransactions,
       userNameMap,
       rolePins,
       stakeholderProfiles,
+      bastInspections,
+      bastDocumentData,
       currentRole,
     ]);
 
@@ -1927,12 +2105,15 @@ export default function App() {
     calendarEvents,
     documents,
     customCategories,
+    customMaterialCategories,
     suppliers,
     purchaseOrders,
     contractorTransactions,
     userNameMap,
     rolePins,
     stakeholderProfiles,
+    bastInspections,
+    bastDocumentData,
     cloudStatus,
     buildCloudPayload,
   ]);
@@ -2472,6 +2653,12 @@ export default function App() {
       approvedBy?: string,
       paymentType?: PaymentTerm['paymentType']
     ) => {
+      const targetTerm = paymentTerms.find((t) => t.termNumber === termNumber);
+      const effectiveDate =
+        paymentDate ||
+        targetTerm?.paymentDate ||
+        new Date().toISOString().split('T')[0];
+
       setPaymentTerms(
         (prev) =>
           prev.map(
@@ -2485,8 +2672,9 @@ export default function App() {
                       paymentType ||
                       t.paymentType,
                     paymentDate:
-                      paymentDate ||
-                      t.paymentDate,
+                      status === 'Dibayar'
+                        ? effectiveDate
+                        : paymentDate || t.paymentDate,
                     proofUrl:
                       proofUrl ||
                       t.proofUrl,
@@ -2498,6 +2686,70 @@ export default function App() {
           )
       );
 
+      // Auto-record Pemasukan in Contractor Cashflow when Termin is marked Dibayar
+      if (status === 'Dibayar' && targetTerm) {
+        const netAmount = Number(
+          targetTerm.netPayableValue || targetTerm.grossValue || 0
+        );
+        const termTag = `[TERMIN-${termNumber}]`;
+        const termRegex = new RegExp(`\\bTermin\\s+${termNumber}\\b`, 'i');
+        const alreadyRecorded = contractorTransactions.some(
+          (t) =>
+            t.type === 'Pemasukan' &&
+            t.category === 'Penerimaan Termin Owner' &&
+            (t.notes?.includes(termTag) ||
+              (targetTerm.invoiceNumber && t.receiptRef === targetTerm.invoiceNumber) ||
+              termRegex.test(t.description))
+        );
+
+        if (!alreadyRecorded && netAmount > 0) {
+          const trxNumber = getNextTransactionNumber(
+            contractorTransactions,
+            effectiveDate
+          );
+          const newTrx: ContractorTransaction = {
+            id: `TRX-${Date.now().toString().slice(-6)}`,
+            transactionNumber: trxNumber,
+            date: effectiveDate,
+            type: 'Pemasukan',
+            category: 'Penerimaan Termin Owner',
+            description: `Pencairan Termin ${termNumber}: ${targetTerm.title}`,
+            amount: netAmount,
+            paymentMethod: 'Transfer Bank',
+            recipientOrPayer: project.owner || 'PT. FORESYNDO GLOBAL INDONESIA',
+            receiptRef:
+              targetTerm.invoiceNumber ||
+              targetTerm.bapReference ||
+              `BAP-TERMIN-${termNumber}`,
+            approvedBy:
+              approvedBy ||
+              targetTerm.approvedBy ||
+              project.director ||
+              'HASANUDIN',
+            status: 'Terverifikasi',
+            notes: `Dicatat otomatis dari pencairan Termin ${termNumber} (${targetTerm.termValuePercent}%) ${termTag}.`,
+          };
+          lastLocalProcurementMutationRef.current = Date.now();
+          setContractorTransactions((prev) => [newTrx, ...prev]);
+          void upsertContractorTransactionToSupabase(
+            newTrx,
+            project.id || PROJECT_ID
+          ).then((res) => {
+            if (res.success) {
+              showToast(
+                `Pemasukan arus kas ${trxNumber} otomatis tercatat dari pencairan Termin ${termNumber}.`,
+                'success'
+              );
+            } else if (res.errorCode && res.errorCode !== 'PGRST205') {
+              showToast(
+                `Gagal menyinkronkan arus kas Termin ${termNumber}: ${res.errorMessage}`,
+                'warning'
+              );
+            }
+          });
+        }
+      }
+
       addAuditLog(
         `Status Termin ${termNumber}: ${status}`,
         `Pencairan Termin ${termNumber}${paymentType ? ` [${paymentType}]` : ''} diperbarui menjadi ${status}${
@@ -2507,6 +2759,78 @@ export default function App() {
         }`
       );
     };
+
+  const handleUpdateTermDetails = (
+    termNumber: number,
+    details: {
+      invoiceNumber?: string;
+      dueDate?: string;
+      notes?: string;
+      bapReference?: string;
+    }
+  ) => {
+    setPaymentTerms((prev) =>
+      prev.map((t) =>
+        t.termNumber === termNumber
+          ? {
+              ...t,
+              invoiceNumber: details.invoiceNumber,
+              dueDate: details.dueDate,
+              notes: details.notes,
+              bapReference: details.bapReference,
+            }
+          : t
+      )
+    );
+    addAuditLog(
+      `Edit Detail Termin ${termNumber}`,
+      `Memperbarui invoice (${details.invoiceNumber || '-'}), jatuh tempo (${details.dueDate || '-'}), atau catatan pada Termin ${termNumber}.`
+    );
+    showToast(`Detail Termin ${termNumber} berhasil diperbarui.`, 'success');
+  };
+
+  // Auto-notify when physical progress reaches a Termin target milestone
+  const notifiedTerminRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    if (!cloudHydratedRef.current) return;
+    if (!workItems.length || !paymentTerms.length) return;
+    const progressPct = calculatePhysicalProgress(workItems);
+    const newlyEligible = paymentTerms.filter((term) => {
+      if (term.status !== 'Belum Dibayar') return false;
+      const isDP =
+        term.paymentType === 'DP' ||
+        term.title.toLowerCase().includes('down payment') ||
+        term.title.toLowerCase().includes('(dp');
+      if (isDP || term.targetProgressPercent <= 0) return false;
+      if (progressPct < term.targetProgressPercent) return false;
+      if (notifiedTerminRef.current.has(term.termNumber)) return false;
+      const tag = `[AUTO-TERMIN-${term.termNumber}]`;
+      const existsInNotif = notifications.some(
+        (n) => n.message.includes(tag) || n.title.includes(`Termin ${term.termNumber} Siap`)
+      );
+      return !existsInNotif;
+    });
+
+    if (newlyEligible.length === 0) return;
+    newlyEligible.forEach((t) => notifiedTerminRef.current.add(t.termNumber));
+    const nowStr = new Date().toLocaleString('id-ID');
+    const createdNotifs: NotificationItem[] = newlyEligible.map((term) => ({
+      id: `NOTIF-TERM-${term.termNumber}-${Date.now()}`,
+      timestamp: nowStr,
+      type: 'reminder',
+      title: `Termin ${term.termNumber} Siap Ditagih`,
+      message: `Progres fisik telah mencapai ${progressPct}% (target syarat: ${term.targetProgressPercent}%). "${term.title}" siap diajukan / diverifikasi MK. [AUTO-TERMIN-${term.termNumber}]`,
+      isRead: false,
+      category: 'progress',
+    }));
+    setNotifications((prev) => [...createdNotifs, ...prev]);
+    if (newlyEligible.length === 1) {
+      showToast(
+        `Termin ${newlyEligible[0].termNumber} (${newlyEligible[0].title}) telah memenuhi syarat progres ${progressPct}% dan siap diajukan!`,
+        'info'
+      );
+    }
+  }, [workItems, paymentTerms, notifications]);
 
   const handleSwitchPaymentScheme = (newTerms: PaymentTerm[], schemeLabel: string) => {
     setPaymentTerms(newTerms);
@@ -2719,6 +3043,88 @@ export default function App() {
       );
     };
 
+  const handleDeleteMaterial = async (id: string) => {
+    const target = materials.find((m) => m.id === id);
+    if (!target) return;
+    const ok = await confirmAction(
+      `Hapus material "${target.name}" (${target.id}) dari inventaris proyek?`,
+      {
+        title: 'Hapus Material',
+        confirmLabel: 'Ya, Hapus',
+        danger: true,
+      }
+    );
+    if (!ok) return;
+    setMaterials((prev) => prev.filter((m) => m.id !== id));
+    addAuditLog(
+      'Hapus Material',
+      `Menghapus material "${target.name}" (${target.id}) dari inventaris gudang.`
+    );
+    showToast(`Material "${target.name}" berhasil dihapus.`, 'success');
+  };
+
+  const handleCreatePOFromLowStock = (
+    material: MaterialItem,
+    suggestedQuantity?: number
+  ) => {
+    const qty = Math.max(
+      1,
+      Math.ceil(
+        suggestedQuantity ||
+          Math.max(
+            (material.minAlertStock || 20) * 2 - Number(material.stockRemaining || 0),
+            material.minAlertStock || 10
+          )
+      )
+    );
+    const today = new Date().toISOString().split('T')[0];
+    const yearMonth = today.slice(0, 7).replace('-', '/');
+    const existingNums = purchaseOrders
+      .map((p) => {
+        const m = String(p.poNumber || '').match(/(\d+)$/);
+        return m ? parseInt(m[1], 10) : 0;
+      })
+      .filter((n) => !Number.isNaN(n));
+    const nextSeq = String((existingNums.length ? Math.max(...existingNums) : 0) + 1).padStart(3, '0');
+    const poNumber = `PO-BKS/${yearMonth}-${nextSeq}`;
+
+    const matSupplierNorm = String(material.supplier || '').toLowerCase().trim();
+    const matchedSupplier =
+      suppliers.find((s) => s.name.toLowerCase().includes(matSupplierNorm) || matSupplierNorm.includes(s.name.toLowerCase())) ||
+      suppliers[0];
+
+    const newPO: SupplierPurchaseOrder = {
+      id: `PO-${Date.now().toString().slice(-6)}`,
+      poNumber,
+      supplierId: matchedSupplier?.id || 'SUP-AUTO',
+      supplierName: matchedSupplier?.name || material.supplier || 'Supplier Utama',
+      date: today,
+      deliveryDate: new Date(Date.now() + (material.leadTimeDays || 3) * 86400000)
+        .toISOString()
+        .split('T')[0],
+      materialItem: material.name,
+      quantity: qty,
+      unit: material.unit,
+      unitPrice: Number(material.pricePerUnit || 0),
+      totalAmount: qty * Number(material.pricePerUnit || 0),
+      paymentStatus: 'Belum Lunas',
+      deliveryStatus: 'Draft',
+      notes: `Draft PO otomatis dibuat dari Reorder Alert "${material.name}" (Sisa stok: ${material.stockRemaining} ${material.unit}, Min Alert: ${material.minAlertStock} ${material.unit}).`,
+      signedBy: userNameMap[currentRole] || project.siteManager || 'EKO YULIANTO',
+    };
+
+    handleAddPurchaseOrder(newPO);
+    addAuditLog(
+      'Draft PO Otomatis Stok Menipis',
+      `Membuat Draft PO ${poNumber} untuk "${material.name}" sebanyak ${qty} ${material.unit} (Supplier: ${newPO.supplierName}).`
+    );
+    showToast(
+      `Draft PO ${poNumber} berhasil dibuat untuk "${material.name}" (${qty} ${material.unit}).`,
+      'success'
+    );
+    setActiveTab('suppliers');
+  };
+
   // ============================================================
   // WORKERS
   // ============================================================
@@ -2748,6 +3154,57 @@ export default function App() {
         `Menambahkan pekerja baru: ${workerData.name} (${workerData.role})`
       );
     };
+
+  const handleUpdateWorker = (updatedWorker: WorkerItem) => {
+    setWorkers((prev) =>
+      prev.map((w) => (w.id === updatedWorker.id ? updatedWorker : w))
+    );
+    // Sync worker name/role in existing allocations
+    setAllocations((prev) =>
+      prev.map((a) =>
+        a.workerId === updatedWorker.id
+          ? {
+              ...a,
+              workerName: updatedWorker.name,
+              workerRole: updatedWorker.role,
+            }
+          : a
+      )
+    );
+    addAuditLog(
+      'Edit Tenaga Kerja',
+      `Memperbarui data pekerja: ${updatedWorker.name} (${updatedWorker.role}, Status: ${updatedWorker.status})`
+    );
+    showToast(`Data pekerja "${updatedWorker.name}" berhasil diperbarui.`, 'success');
+  };
+
+  const handleDeleteWorker = async (id: string) => {
+    const target = workers.find((w) => w.id === id);
+    if (!target) return;
+    const relatedAllocs = allocations.filter((a) => a.workerId === id).length;
+    const ok = await confirmAction(
+      `Hapus pekerja "${target.name}" (${target.role})?${
+        relatedAllocs > 0
+          ? ` ${relatedAllocs} penugasan terkait juga akan dihapus.`
+          : ''
+      }`,
+      {
+        title: 'Hapus Pekerja',
+        confirmLabel: 'Ya, Hapus',
+        danger: true,
+      }
+    );
+    if (!ok) return;
+    setWorkers((prev) => prev.filter((w) => w.id !== id));
+    if (relatedAllocs > 0) {
+      setAllocations((prev) => prev.filter((a) => a.workerId !== id));
+    }
+    addAuditLog(
+      'Hapus Tenaga Kerja',
+      `Menghapus pekerja "${target.name}" (${target.id}) beserta ${relatedAllocs} alokasi terkait.`
+    );
+    showToast(`Pekerja "${target.name}" berhasil dihapus.`, 'success');
+  };
 
   const handleAddAllocation =
     (
@@ -2846,6 +3303,37 @@ export default function App() {
         `Menambahkan alat berat baru: ${eqData.name}`
       );
     };
+
+  const handleUpdateEquipment = (updatedEq: EquipmentItem) => {
+    setEquipments((prev) =>
+      prev.map((eq) => (eq.id === updatedEq.id ? updatedEq : eq))
+    );
+    addAuditLog(
+      'Edit Unit Alat',
+      `Memperbarui data alat berat "${updatedEq.name}" (Kondisi: ${updatedEq.condition}, HM: ${updatedEq.workHoursHM})`
+    );
+    showToast(`Data alat "${updatedEq.name}" berhasil diperbarui.`, 'success');
+  };
+
+  const handleDeleteEquipment = async (id: string) => {
+    const target = equipments.find((eq) => eq.id === id);
+    if (!target) return;
+    const ok = await confirmAction(
+      `Hapus unit alat berat "${target.name}" dari daftar peralatan proyek?`,
+      {
+        title: 'Hapus Alat Berat',
+        confirmLabel: 'Ya, Hapus',
+        danger: true,
+      }
+    );
+    if (!ok) return;
+    setEquipments((prev) => prev.filter((eq) => eq.id !== id));
+    addAuditLog(
+      'Hapus Unit Alat',
+      `Menghapus alat berat "${target.name}" (${target.id}) dari daftar peralatan.`
+    );
+    showToast(`Unit alat "${target.name}" berhasil dihapus.`, 'success');
+  };
 
   // ============================================================
   // CALENDAR
@@ -3517,6 +4005,20 @@ export default function App() {
                 console.warn('Procurement realtime refresh notice:', error);
               }
             }, 250);
+            return;
+          }
+
+          // Fast path untuk absensi harian & BAST agar tidak memicu full reload berat
+          if (tableName === 'daily_attendances') {
+            window.dispatchEvent(new CustomEvent('foresyndo:attendance-realtime'));
+            return;
+          }
+
+          if (
+            tableName === 'bast_submissions' ||
+            tableName === 'bast_punch_lists'
+          ) {
+            window.dispatchEvent(new CustomEvent('foresyndo:bast-realtime'));
             return;
           }
 
@@ -4372,6 +4874,9 @@ export default function App() {
                   onUpdateTermStatus={
                     handleUpdateTermStatus
                   }
+                  onUpdateTermDetails={
+                    handleUpdateTermDetails
+                  }
                   onSwitchPaymentScheme={
                     handleSwitchPaymentScheme
                   }
@@ -4437,11 +4942,19 @@ export default function App() {
                   permissions={
                     currentPermissions
                   }
+                  customCategoriesProp={customMaterialCategories}
+                  onSyncCustomCategories={handleSyncCustomMaterialCategories}
                   onAddMaterial={
                     handleAddMaterial
                   }
                   onUpdateMaterial={
                     handleUpdateMaterial
+                  }
+                  onDeleteMaterial={
+                    handleDeleteMaterial
+                  }
+                  onCreatePOFromMaterial={
+                    handleCreatePOFromLowStock
                   }
                   onAddAuditLog={
                     addAuditLog
@@ -4473,6 +4986,12 @@ export default function App() {
                   onAddWorker={
                     handleAddWorker
                   }
+                  onUpdateWorker={
+                    handleUpdateWorker
+                  }
+                  onDeleteWorker={
+                    handleDeleteWorker
+                  }
                   onAddAllocation={
                     handleAddAllocation
                   }
@@ -4502,6 +5021,12 @@ export default function App() {
                   }
                   onAddEquipment={
                     handleAddEquipment
+                  }
+                  onUpdateEquipment={
+                    handleUpdateEquipment
+                  }
+                  onDeleteEquipment={
+                    handleDeleteEquipment
                   }
                 />
               )}
@@ -4583,6 +5108,10 @@ export default function App() {
                       true
                     )
                   }
+                  initialBastInspections={bastInspections}
+                  initialBastDocumentData={bastDocumentData}
+                  onSyncBastInspections={handleSyncBastInspections}
+                  onSyncBastDocumentData={handleSyncBastDocumentData}
                 />
               )}
 

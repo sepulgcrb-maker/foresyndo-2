@@ -16,6 +16,7 @@ import {
   WorkItem,
   WorkerItem,
   WorkerAllocation,
+  DailyAttendance,
   EquipmentItem,
   AuditLog,
   PaymentTerm,
@@ -412,12 +413,15 @@ export interface ProjectSyncPayload {
   calendarEvents?: CalendarEvent[];
   notifications?: NotificationItem[];
   customCategories?: string[];
+  customMaterialCategories?: string[];
   suppliers?: SupplierPartner[];
   purchaseOrders?: SupplierPurchaseOrder[];
   contractorTransactions?: ContractorTransaction[];
   userNames?: Record<string, string>;
   rolePins?: Record<string, string>;
   stakeholderProfiles?: Record<StakeholderRoleKey, StakeholderRoleProfile>;
+  bastInspections?: Record<string, any>;
+  bastDocumentData?: Record<string, any>;
   syncedAt?: string;
   syncedBy?: string;
 }
@@ -2143,16 +2147,16 @@ export async function deleteContractorTransactionFromSupabase(
  * agar sinkronisasi lintas tab/perangkat instan tanpa menarik ulang seluruh data proyek.
  */
 export async function pullProcurementRealtimeBundle(
-  projectId = DEFAULT_PROJECT_ID
+  _projectId = DEFAULT_PROJECT_ID
 ): Promise<ProcurementRealtimeBundle | null> {
   const supabase = getSupabase();
   if (!supabase) return null;
 
   try {
     const [supRes, poRes, trxRes] = await Promise.all([
-      supabase.from('supplier_partners').select('*').eq('project_id', projectId),
-      supabase.from('purchase_orders').select('*').eq('project_id', projectId),
-      supabase.from('contractor_transactions').select('*').eq('project_id', projectId),
+      supabase.from('supplier_partners').select('*'),
+      supabase.from('purchase_orders').select('*'),
+      supabase.from('contractor_transactions').select('*'),
     ]);
 
     const suppliers =
@@ -2192,6 +2196,356 @@ export async function pullProcurementRealtimeBundle(
   } catch (err: any) {
     console.warn('[SUPABASE] pullProcurementRealtimeBundle notice:', err?.message || err);
     return null;
+  }
+}
+
+/**
+ * Tarik daftar absensi harian pekerja dari tabel public.daily_attendances
+ */
+export async function fetchDailyAttendancesFromSupabase(
+  date: string
+): Promise<DailyAttendance[] | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('daily_attendances')
+      .select('*')
+      .eq('date', date);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] daily_attendances fetch notice:', error.message);
+      }
+      return null;
+    }
+    if (!Array.isArray(data)) return [];
+    return data.map((row: any) => {
+      const raw = (row.raw_data || {}) as Partial<DailyAttendance>;
+      return {
+        id: String(row.id || raw.id || `ATT-${row.worker_id}-${row.date}`),
+        date: String(row.date || raw.date || date),
+        workerId: String(row.worker_id || raw.workerId || ''),
+        workerName: String(row.worker_name || raw.workerName || ''),
+        role: String(row.role || raw.role || 'Pekerja'),
+        isPresent: Boolean(row.is_present ?? raw.isPresent ?? false),
+        overtimeHours: Number(row.overtime_hours ?? raw.overtimeHours ?? 0),
+        notes: row.notes ?? raw.notes ?? undefined,
+        checkInTime: raw.checkInTime,
+        scanMethod: raw.scanMethod,
+        validatedAllocationId: raw.validatedAllocationId,
+        validatedWorkItemName: raw.validatedWorkItemName,
+      };
+    });
+  } catch (err: any) {
+    console.warn('[SUPABASE] daily_attendances fetch error:', err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * Simpan/perbarui absensi harian pekerja ke tabel public.daily_attendances
+ */
+export async function upsertDailyAttendancesToSupabase(
+  records: DailyAttendance[],
+  projectId = DEFAULT_PROJECT_ID
+): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  if (!records || records.length === 0) return { success: true };
+
+  const timestamp = new Date().toISOString();
+  const rows = records.map((r) => ({
+    id: r.id || `ATT-${r.workerId}-${r.date}`,
+    project_id: projectId,
+    date: r.date,
+    worker_id: r.workerId,
+    worker_name: r.workerName || '',
+    role: r.role || 'Pekerja',
+    is_present: Boolean(r.isPresent),
+    overtime_hours: Math.max(0, Number(r.overtimeHours || 0)),
+    notes: r.notes || null,
+    raw_data: r,
+    updated_at: timestamp,
+  }));
+
+  try {
+    const { error } = await supabase
+      .from('daily_attendances')
+      .upsert(rows, { onConflict: 'id' });
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] daily_attendances upsert notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] daily_attendances upsert error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+function buildBastSubmissionRow(sub: any, projectId: string, timestamp: string) {
+  return {
+    submission_id: String(sub.submissionId),
+    project_id: projectId,
+    submission_number: String(sub.submissionNumber || sub.submissionId),
+    submission_date: String(sub.submissionDate || OFFICIAL_START_DATE),
+    target_handover_date: sub.targetHandoverDate || null,
+    contractor_representative: sub.contractorRepresentative || null,
+    contractor_position: sub.contractorPosition || null,
+    contractor_notes: sub.contractorNotes || null,
+    stage: String(sub.stage || 'draft'),
+    attachments: Array.isArray(sub.attachments) ? sub.attachments : [],
+    punch_list: Array.isArray(sub.punchList) ? sub.punchList : [],
+    mk_recommendation_letter_no: sub.mkRecommendationLetterNo || null,
+    mk_recommendation_date: sub.mkRecommendationDate || null,
+    mk_recommendation_notes: sub.mkRecommendationNotes || null,
+    mk_verified_by: sub.mkVerifiedBy || null,
+    owner_approval_date: sub.ownerApprovalDate || null,
+    owner_approval_notes: sub.ownerApprovalNotes || null,
+    owner_approved_by: sub.ownerApprovedBy || null,
+    bast_number: sub.bastNumber || null,
+    title: sub.title || null,
+    scope_description: sub.scopeDescription || null,
+    contract_nominal: Number(sub.contractNominal || 0),
+    handover_date: sub.handoverDate || null,
+    maintenance_period_days: Number(sub.maintenancePeriodDays || 180),
+    maintenance_end_date: sub.maintenanceEndDate || null,
+    retention_percent: Number(sub.retentionPercent ?? 5),
+    retention_value: Number(sub.retentionValue || 0),
+    contractor_signature: sub.contractorSignature || null,
+    mk_signature: sub.mkSignature || null,
+    owner_signature: sub.ownerSignature || null,
+    is_completed: Boolean(sub.isCompleted),
+    raw_data: sub,
+    updated_at: timestamp,
+  };
+}
+
+function mapBastSubmissionRow(row: any, punchListRows: any[] = []): any {
+  const raw = row.raw_data && typeof row.raw_data === 'object' ? row.raw_data : {};
+  const mappedPunchList =
+    punchListRows.length > 0
+      ? punchListRows.map((pl: any) => {
+          const plRaw = pl.raw_data && typeof pl.raw_data === 'object' ? pl.raw_data : {};
+          return {
+            ...plRaw,
+            id: String(pl.id || plRaw.id),
+            sectorName: String(pl.sector_name || plRaw.sectorName || ''),
+            description: String(pl.description || plRaw.description || ''),
+            severity: pl.severity || plRaw.severity || 'Ringan',
+            deadlineDate: pl.deadline_date || plRaw.deadlineDate || '',
+            isResolved: Boolean(pl.is_resolved ?? plRaw.isResolved ?? false),
+            resolvedDate: pl.resolved_date || plRaw.resolvedDate || undefined,
+            verifiedByMK: Boolean(pl.verified_by_mk ?? plRaw.verifiedByMK ?? false),
+            photoUrl: pl.photo_url || plRaw.photoUrl || undefined,
+          };
+        })
+      : Array.isArray(row.punch_list)
+      ? row.punch_list
+      : Array.isArray(raw.punchList)
+      ? raw.punchList
+      : [];
+
+  return {
+    ...raw,
+    submissionId: String(row.submission_id || raw.submissionId),
+    submissionNumber: String(row.submission_number || raw.submissionNumber || row.submission_id),
+    submissionDate: String(row.submission_date || raw.submissionDate || OFFICIAL_START_DATE),
+    targetHandoverDate: row.target_handover_date || raw.targetHandoverDate || '',
+    contractorRepresentative: row.contractor_representative || raw.contractorRepresentative || '',
+    contractorPosition: row.contractor_position || raw.contractorPosition || '',
+    contractorNotes: row.contractor_notes || raw.contractorNotes || '',
+    stage: row.stage || raw.stage || 'draft',
+    attachments: Array.isArray(row.attachments) ? row.attachments : raw.attachments || [],
+    punchList: mappedPunchList,
+    mkRecommendationLetterNo: row.mk_recommendation_letter_no || raw.mkRecommendationLetterNo || '',
+    mkRecommendationDate: row.mk_recommendation_date || raw.mkRecommendationDate || '',
+    mkRecommendationNotes: row.mk_recommendation_notes || raw.mkRecommendationNotes || '',
+    mkVerifiedBy: row.mk_verified_by || raw.mkVerifiedBy || '',
+    ownerApprovalDate: row.owner_approval_date || raw.ownerApprovalDate || '',
+    ownerApprovalNotes: row.owner_approval_notes || raw.ownerApprovalNotes || '',
+    ownerApprovedBy: row.owner_approved_by || raw.ownerApprovedBy || '',
+    bastNumber: row.bast_number || raw.bastNumber || '',
+    title: row.title || raw.title || undefined,
+    scopeDescription: row.scope_description || raw.scopeDescription || undefined,
+    contractNominal: Number(row.contract_nominal ?? raw.contractNominal ?? 0),
+    handoverDate: row.handover_date || raw.handoverDate || '',
+    maintenancePeriodDays: Number(row.maintenance_period_days ?? raw.maintenancePeriodDays ?? 180),
+    maintenanceEndDate: row.maintenance_end_date || raw.maintenanceEndDate || '',
+    retentionPercent: Number(row.retention_percent ?? raw.retentionPercent ?? 5),
+    retentionValue: Number(row.retention_value ?? raw.retentionValue ?? 0),
+    contractorSignature: row.contractor_signature || raw.contractorSignature,
+    mkSignature: row.mk_signature || raw.mkSignature,
+    ownerSignature: row.owner_signature || raw.ownerSignature,
+    isCompleted: Boolean(row.is_completed ?? raw.isCompleted ?? false),
+  };
+}
+
+/**
+ * Tarik seluruh daftar pengajuan BAST & Punch List dari Supabase
+ */
+export async function fetchBastSubmissionsFromSupabase(): Promise<any[] | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  try {
+    const [subRes, plRes] = await Promise.all([
+      supabase.from('bast_submissions').select('*'),
+      supabase.from('bast_punch_lists').select('*'),
+    ]);
+
+    if (subRes.error) {
+      if (!isMissingTableError(subRes.error)) {
+        console.warn('[SUPABASE] bast_submissions fetch notice:', subRes.error.message);
+      }
+      return null;
+    }
+
+    const punchBySub = new Map<string, any[]>();
+    if (!plRes.error && Array.isArray(plRes.data)) {
+      for (const pl of plRes.data) {
+        const subId = String(pl.submission_id || '');
+        if (!subId) continue;
+        const arr = punchBySub.get(subId) || [];
+        arr.push(pl);
+        punchBySub.set(subId, arr);
+      }
+    }
+
+    return (subRes.data || []).map((row: any) =>
+      mapBastSubmissionRow(row, punchBySub.get(String(row.submission_id)) || [])
+    );
+  } catch (err: any) {
+    console.warn('[SUPABASE] fetchBastSubmissionsFromSupabase error:', err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * Simpan/perbarui satu pengajuan BAST beserta daftar Punch List ke Supabase
+ */
+export async function upsertBastSubmissionToSupabase(
+  submission: any,
+  projectId = DEFAULT_PROJECT_ID
+): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  if (!submission?.submissionId) {
+    return { success: false, errorMessage: 'submissionId wajib diisi.' };
+  }
+
+  const timestamp = new Date().toISOString();
+  try {
+    const { error } = await supabase
+      .from('bast_submissions')
+      .upsert(buildBastSubmissionRow(submission, projectId, timestamp), {
+        onConflict: 'submission_id',
+      });
+
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] bast_submissions upsert notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+
+    // Sinkronkan juga baris punch list di public.bast_punch_lists
+    if (Array.isArray(submission.punchList)) {
+      const subId = String(submission.submissionId);
+      const validIds = new Set<string>();
+      const plRows = submission.punchList
+        .filter((pl: any) => pl && pl.id)
+        .map((pl: any) => {
+          const idStr = String(pl.id);
+          validIds.add(idStr);
+          return {
+            id: idStr,
+            submission_id: subId,
+            project_id: projectId,
+            sector_name: String(pl.sectorName || pl.sector_name || ''),
+            description: String(pl.description || ''),
+            severity: String(pl.severity || 'Ringan'),
+            deadline_date: pl.deadlineDate || null,
+            is_resolved: Boolean(pl.isResolved),
+            resolved_date: pl.resolvedDate || null,
+            verified_by_mk: Boolean(pl.verifiedByMK),
+            photo_url: pl.photoUrl || null,
+            raw_data: pl,
+            updated_at: timestamp,
+          };
+        });
+
+      if (plRows.length > 0) {
+        const { error: plErr } = await supabase
+          .from('bast_punch_lists')
+          .upsert(plRows, { onConflict: 'id' });
+        if (plErr && !isMissingTableError(plErr)) {
+          console.warn('[SUPABASE] bast_punch_lists upsert notice:', plErr.message);
+        }
+      }
+
+      // Hapus punch list lama untuk submission ini yang sudah dihapus dari UI
+      const { data: existingPl } = await supabase
+        .from('bast_punch_lists')
+        .select('id')
+        .eq('submission_id', subId);
+      if (Array.isArray(existingPl)) {
+        const staleIds = existingPl
+          .map((r: any) => String(r.id))
+          .filter((id) => !validIds.has(id));
+        if (staleIds.length > 0) {
+          await supabase.from('bast_punch_lists').delete().in('id', staleIds);
+        }
+      }
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] bast_submissions upsert error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
+  }
+}
+
+/**
+ * Simpan/perbarui seluruh daftar dokumen BAST ke Supabase
+ */
+export async function upsertBastListToSupabase(
+  bastList: any[],
+  projectId = DEFAULT_PROJECT_ID
+): Promise<SupabaseMutationResult> {
+  if (!Array.isArray(bastList) || bastList.length === 0) return { success: true };
+  let lastError: SupabaseMutationResult = { success: true };
+  for (const sub of bastList) {
+    const res = await upsertBastSubmissionToSupabase(sub, projectId);
+    if (!res.success) lastError = res;
+  }
+  return lastError;
+}
+
+/**
+ * Hapus satu pengajuan BAST (punch list terhapus otomatis via ON DELETE CASCADE)
+ */
+export async function deleteBastSubmissionFromSupabase(
+  submissionId: string
+): Promise<SupabaseMutationResult> {
+  const supabase = getSupabase();
+  if (!supabase) return { success: false, errorMessage: 'Supabase belum terkonfigurasi.' };
+  try {
+    const { error } = await supabase
+      .from('bast_submissions')
+      .delete()
+      .eq('submission_id', submissionId);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn('[SUPABASE] bast_submissions delete notice:', error.message);
+      }
+      return { success: false, errorCode: error.code, errorMessage: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[SUPABASE] bast_submissions delete error:', err?.message || err);
+    return { success: false, errorMessage: err?.message || String(err) };
   }
 }
 
@@ -3432,12 +3786,15 @@ export async function pullAllDataFromSupabase(
       calendarEvents: snapshotAux.calendarEvents || [],
       notifications: snapshotAux.notifications || [],
       customCategories: snapshotAux.customCategories || [],
+      customMaterialCategories: snapshotAux.customMaterialCategories || [],
       suppliers: mergedSuppliers,
       purchaseOrders: mergedPurchaseOrders,
       contractorTransactions: mergedTransactions,
       userNames: snapshotAux.userNames,
       rolePins: snapshotAux.rolePins,
       stakeholderProfiles: snapshotAux.stakeholderProfiles,
+      bastInspections: snapshotAux.bastInspections,
+      bastDocumentData: snapshotAux.bastDocumentData,
       syncedAt: validSnapshot?.updated_at || new Date().toISOString(),
       syncedBy: validSnapshot?.synced_by || 'Supabase Direct Pull',
     };
@@ -3768,6 +4125,39 @@ export function subscribeToSupabaseRealtime(
           event: '*',
           schema: 'public',
           table: 'document_signatures',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'daily_attendances',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'bast_submissions',
+        },
+        (payload) => {
+          onUpdate(payload);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'bast_punch_lists',
         },
         (payload) => {
           onUpdate(payload);

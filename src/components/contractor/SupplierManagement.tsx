@@ -100,6 +100,8 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
     userRole === 'Kontraktor' ||
     userRole === 'Site Manager' ||
     userRole === 'Admin';
+  const canVerifyDelivery =
+    canManageProcurement || userRole === 'Konsultan';
   const [activeSubTab, setActiveSubTab] = useState<'directory' | 'orders' | 'performance'>('directory');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<SupplierCategory | 'all'>('all');
@@ -874,21 +876,52 @@ export const SupplierManagement: React.FC<SupplierManagementProps> = ({
                               Tiba Hari Ini
                             </span>
                           )}
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              po.deliveryStatus === 'Diterima Lengkap' || po.deliveryStatus === 'Selesai'
-                                ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
-                                : po.deliveryStatus === 'Sebagian Terkirim'
-                                ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
-                                : po.deliveryStatus === 'Dipesan'
-                                ? isOverdue
-                                  ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
-                                  : 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600'
-                            }`}
-                          >
-                            {po.deliveryStatus}
-                          </span>
+                          {canVerifyDelivery ? (
+                            <select
+                              value={po.deliveryStatus}
+                              onChange={(e) =>
+                                onUpdatePOStatus(
+                                  po.id,
+                                  po.paymentStatus,
+                                  e.target.value as SupplierPurchaseOrder['deliveryStatus']
+                                )
+                              }
+                              title="Ubah status pengiriman PO (Otomatis sinkron ke stok material saat Diterima Lengkap / Selesai)"
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+                                po.deliveryStatus === 'Diterima Lengkap' || po.deliveryStatus === 'Selesai'
+                                  ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                                  : po.deliveryStatus === 'Sebagian Terkirim'
+                                  ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
+                                  : po.deliveryStatus === 'Dipesan'
+                                  ? isOverdue
+                                    ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
+                                    : 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600'
+                              }`}
+                            >
+                              <option value="Draft">Draft</option>
+                              <option value="Dipesan">Dipesan</option>
+                              <option value="Sebagian Terkirim">Sebagian Terkirim</option>
+                              <option value="Diterima Lengkap">Diterima Lengkap</option>
+                              <option value="Selesai">Selesai</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                po.deliveryStatus === 'Diterima Lengkap' || po.deliveryStatus === 'Selesai'
+                                  ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                                  : po.deliveryStatus === 'Sebagian Terkirim'
+                                  ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
+                                  : po.deliveryStatus === 'Dipesan'
+                                  ? isOverdue
+                                    ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300'
+                                    : 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600'
+                              }`}
+                            >
+                              {po.deliveryStatus}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-center">

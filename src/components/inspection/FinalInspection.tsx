@@ -1,6 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { WorkItem, ProjectInfo, UserRole, AuditLog, BASTSubmissionData, RolePermissions, BASTWorkflowStage } from '../../types';
 import { showToast, confirmAction } from '../common/AppDialogHost';
+import {
+  fetchBastSubmissionsFromSupabase,
+  upsertBastSubmissionToSupabase,
+  upsertBastListToSupabase,
+  deleteBastSubmissionFromSupabase,
+} from '../../lib/supabaseService';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -263,6 +269,10 @@ interface FinalInspectionProps {
   onAddAuditLog: (action: string, details: string) => void;
   onOpenContractorSettings?: () => void;
   onOpenQrModal?: () => void;
+  initialBastInspections?: Record<string, any>;
+  initialBastDocumentData?: Record<string, any>;
+  onSyncBastInspections?: (data: Record<string, any>) => void;
+  onSyncBastDocumentData?: (data: Record<string, any>) => void;
 }
 
 export const FinalInspection: React.FC<FinalInspectionProps> = ({
@@ -275,6 +285,10 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
   onAddAuditLog,
   onOpenContractorSettings,
   onOpenQrModal,
+  initialBastInspections,
+  initialBastDocumentData,
+  onSyncBastInspections,
+  onSyncBastDocumentData,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'workflow' | 'daftar-bast' | 'checklist' | 'signatures' | 'bast'>('workflow');
   const [showNewBASTModal, setShowNewBASTModal] = useState(false);
@@ -390,10 +404,19 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     localStorage.setItem('FORESYNDO_V3_BAST_LIST', JSON.stringify(bastList));
   }, [bastList]);
 
-  // Inspection Checklist State (persistent in localStorage)
+  // Inspection Checklist State (Supabase snapshot authoritative with localStorage cache fallback)
   const [inspections, setInspections] = useState<WorkItemInspectionState>(() => {
+    if (initialBastInspections && Object.keys(initialBastInspections).length > 0) {
+      return initialBastInspections as WorkItemInspectionState;
+    }
     const saved = localStorage.getItem('FORESYNDO_V3_INSPECTIONS');
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        // fallback below
+      }
+    }
 
     // Initial state derived from workItems
     const initial: WorkItemInspectionState = {};
@@ -410,19 +433,31 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
 
   // BAST Handover Signatures & Document State
   const [bastData, setBastData] = useState<BASTDocumentData>(() => {
+    if (initialBastDocumentData && initialBastDocumentData.bastNumber) {
+      return {
+        ...(initialBastDocumentData as BASTDocumentData),
+        siteManagerName: project.siteManager || initialBastDocumentData.siteManagerName || 'EKO YULIANTO',
+        consultantMKName: project.consultantMK || initialBastDocumentData.consultantMKName || 'SAEPUL ANWAR',
+        directorName: project.director || initialBastDocumentData.directorName || 'HASANUDIN',
+      };
+    }
     const saved = localStorage.getItem('FORESYNDO_V3_BAST_DATA');
     if (saved) {
-      const parsed = JSON.parse(saved);
-      return {
-        ...parsed,
-        siteManagerName: project.siteManager || parsed.siteManagerName || 'EKO YULIANTO',
-        consultantMKName: project.consultantMK || parsed.consultantMKName || 'SAEPUL ANWAR',
-        directorName: project.director || parsed.directorName || 'HASANUDIN',
-      };
+      try {
+        const parsed = JSON.parse(saved);
+        return {
+          ...parsed,
+          siteManagerName: project.siteManager || parsed.siteManagerName || 'EKO YULIANTO',
+          consultantMKName: project.consultantMK || parsed.consultantMKName || 'SAEPUL ANWAR',
+          directorName: project.director || parsed.directorName || 'HASANUDIN',
+        };
+      } catch {
+        // fallback below
+      }
     }
 
     return {
-      bastNumber: `BAST-1/FGI/${project.contractNumber}/2026`,
+      bastNumber: `BAST-1/FGI/${project.contractNumber}/2028`,
       handoverDate: new Date().toISOString().split('T')[0],
       siteManagerName: project.siteManager || 'EKO YULIANTO',
       siteManagerSignedAt: '',
@@ -436,6 +471,99 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
       isCompleted: project.status === 'Selesai',
     };
   });
+
+  // Supabase hydration & realtime sync refs for BAST submissions & punch lists
+  const bastHydratedRef = useRef(false);
+  const skipNextBastRemoteSyncRef = useRef(false);
+  const lastBastMutationRef = useRef(0);
+  const bastSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipInitialInspectionSyncRef = useRef(true);
+  const skipInitialBastDataSyncRef = useRef(true);
+  const activeSubmissionIdRef = useRef(submission.submissionId);
+
+  useEffect(() => {
+    activeSubmissionIdRef.current = submission.submissionId;
+  }, [submission.submissionId]);
+
+  const hydrateBastFromSupabase = useCallback(async () => {
+    const remoteList = await fetchBastSubmissionsFromSupabase();
+    if (remoteList && remoteList.length > 0) {
+      skipNextBastRemoteSyncRef.current = true;
+      setBastList(remoteList as BASTSubmissionData[]);
+      const matched =
+        remoteList.find((item) => item.submissionId === activeSubmissionIdRef.current) ||
+        remoteList[0];
+      if (matched) {
+        setSubmission(matched as BASTSubmissionData);
+      }
+      try {
+        localStorage.setItem('FORESYNDO_V3_BAST_LIST', JSON.stringify(remoteList));
+        if (matched) {
+          localStorage.setItem('FORESYNDO_V3_BAST_SUBMISSION', JSON.stringify(matched));
+        }
+      } catch {
+        // ignore quota errors
+      }
+    }
+    bastHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    void hydrateBastFromSupabase();
+    const handleBastRealtime = () => {
+      if (Date.now() - lastBastMutationRef.current < 1500) return;
+      void hydrateBastFromSupabase();
+    };
+    window.addEventListener('foresyndo:bast-realtime', handleBastRealtime);
+    return () => {
+      window.removeEventListener('foresyndo:bast-realtime', handleBastRealtime);
+      if (bastSyncTimerRef.current) {
+        clearTimeout(bastSyncTimerRef.current);
+      }
+    };
+  }, [hydrateBastFromSupabase]);
+
+  // Debounced sync of active submission & bastList to Supabase
+  useEffect(() => {
+    if (!bastHydratedRef.current) return;
+    if (skipNextBastRemoteSyncRef.current) {
+      skipNextBastRemoteSyncRef.current = false;
+      return;
+    }
+    if (bastSyncTimerRef.current) {
+      clearTimeout(bastSyncTimerRef.current);
+    }
+    bastSyncTimerRef.current = setTimeout(() => {
+      lastBastMutationRef.current = Date.now();
+      const projectId = project.id || 'FORESYNDO-PROJECT-2';
+      if (bastList.length > 0) {
+        void upsertBastListToSupabase(bastList, projectId);
+      } else {
+        void upsertBastSubmissionToSupabase(submission, projectId);
+      }
+    }, 900);
+  }, [submission, bastList, project.id]);
+
+  // Hydrate inspections & bastData when remote snapshot arrives
+  useEffect(() => {
+    if (initialBastInspections && Object.keys(initialBastInspections).length > 0) {
+      skipInitialInspectionSyncRef.current = true;
+      setInspections(initialBastInspections as WorkItemInspectionState);
+    }
+  }, [initialBastInspections]);
+
+  useEffect(() => {
+    if (initialBastDocumentData && initialBastDocumentData.bastNumber) {
+      skipInitialBastDataSyncRef.current = true;
+      setBastData((prev) => ({
+        ...prev,
+        ...(initialBastDocumentData as BASTDocumentData),
+        siteManagerName: project.siteManager || initialBastDocumentData.siteManagerName || prev.siteManagerName,
+        consultantMKName: project.consultantMK || initialBastDocumentData.consultantMKName || prev.consultantMKName,
+        directorName: project.director || initialBastDocumentData.directorName || prev.directorName,
+      }));
+    }
+  }, [initialBastDocumentData, project.siteManager, project.consultantMK, project.director]);
 
   // Keep BAST official names in sync with project settings updates
   useEffect(() => {
@@ -458,14 +586,24 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
   const [isDrawingMK, setIsDrawingMK] = useState(false);
   const [isDrawingDir, setIsDrawingDir] = useState(false);
 
-  // Sync to LocalStorage
+  // Sync to LocalStorage cache & Supabase snapshot callback
   useEffect(() => {
     localStorage.setItem('FORESYNDO_V3_INSPECTIONS', JSON.stringify(inspections));
-  }, [inspections]);
+    if (skipInitialInspectionSyncRef.current) {
+      skipInitialInspectionSyncRef.current = false;
+      return;
+    }
+    onSyncBastInspections?.(inspections);
+  }, [inspections, onSyncBastInspections]);
 
   useEffect(() => {
     localStorage.setItem('FORESYNDO_V3_BAST_DATA', JSON.stringify(bastData));
-  }, [bastData]);
+    if (skipInitialBastDataSyncRef.current) {
+      skipInitialBastDataSyncRef.current = false;
+      return;
+    }
+    onSyncBastDocumentData?.(bastData);
+  }, [bastData, onSyncBastDocumentData]);
 
   // Overall Physical Progress
   const totalPhysicalProgress = calculatePhysicalProgress(workItems);
@@ -1064,7 +1202,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     ownerApprovalDate: '',
     ownerApprovalNotes: '',
     ownerApprovedBy: project.director || 'HASANUDIN',
-    bastNumber: `BAST-1/FGI/${project.contractNumber}/2026`,
+    bastNumber: `BAST-1/FGI/${project.contractNumber}/2028`,
     handoverDate: new Date().toISOString().split('T')[0],
     maintenancePeriodDays: 180,
     maintenanceEndDate: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
@@ -1103,6 +1241,9 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     }
 
     if (options.resetWorkflow) {
+      const previousIds = Array.from(
+        new Set([submission.submissionId, ...bastList.map((b) => b.submissionId)])
+      ).filter(Boolean);
       const cleanSub = getCleanSubmission();
       setSubmission(cleanSub);
       localStorage.removeItem('FORESYNDO_V3_BAST_SUBMISSION');
@@ -1110,6 +1251,13 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
       const cleanList = getInitialBastList(project, cleanSub);
       setBastList(cleanList);
       localStorage.removeItem('FORESYNDO_V3_BAST_LIST');
+      lastBastMutationRef.current = Date.now();
+      previousIds.forEach((id) => {
+        if (!cleanList.some((item) => item.submissionId === id)) {
+          void deleteBastSubmissionFromSupabase(id);
+        }
+      });
+      void upsertBastListToSupabase(cleanList, project.id || 'FORESYNDO-PROJECT-2');
       actionsDone.push('Alur BAST Kontraktor ke Draft');
     }
 
@@ -1119,7 +1267,7 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
       clearCanvasDir();
 
       const cleanBast: BASTDocumentData = {
-        bastNumber: `BAST-1/FGI/${project.contractNumber}/2026`,
+        bastNumber: `BAST-1/FGI/${project.contractNumber}/2028`,
         handoverDate: new Date().toISOString().split('T')[0],
         siteManagerName: project.siteManager || 'EKO YULIANTO',
         siteManagerSignedAt: '',
@@ -1210,6 +1358,8 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
       const clean = getCleanSubmission();
       setSubmission(clean);
       localStorage.removeItem('FORESYNDO_V3_BAST_SUBMISSION');
+      lastBastMutationRef.current = Date.now();
+      void upsertBastSubmissionToSupabase(clean, project.id || 'FORESYNDO-PROJECT-2');
       onAddAuditLog('Reset Alur BAST ke Draft', 'Tahapan pengajuan BAST dikembalikan ke Draft awal.');
       setResetSuccessToast('Pengajuan BAST berhasil dikembalikan ke status Draft awal');
       setTimeout(() => setResetSuccessToast(null), 3500);
