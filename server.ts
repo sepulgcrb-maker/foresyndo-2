@@ -77,176 +77,100 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-  // Weather Search Grounding API Route
-  let weatherCache: { data: any; sources: any[]; timestamp: number } | null = null;
-  const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes cache to avoid quota limits
+  // Real-Time Weather API Route (Open-Meteo live telemetry with 5-minute cache)
+  const weatherCacheMap = new Map<string, { rawOpenMeteo: any; timestamp: number }>();
+  const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache
 
   app.get('/api/weather', async (req, res) => {
-    const fallbackData = {
-      location: 'Jatitujuh, Majalengka',
-      temperature: '32°C',
-      condition: 'Cerah Berawan',
-      humidity: '72%',
-      windSpeed: '14 km/jam',
-      rainChance: '25%',
-      impactAnalysis: {
-        concretePouring: 'Aman - Disarankan pengecoran pagi atau sore hari untuk hindari suhu puncak',
-        heavyEquipment: 'Aman - Kondisi tanah memadatkan dan bebas resiko genangan',
-        outdoorWork: 'Optimal - Pastikan pekerja terhidrasi dan memakai pelindung terik matahari',
-        k3Safety: 'Pantau indeks UV siang hari & sediakan shelter istirahat teduh bagi pekerja',
-      },
-      recommendations: [
-        'Jadwalkan pengecoran beton struktur utama pada interval jam 07.00 - 11.00 WIB.',
-        'Persiapkan terpal penutup semen & material peka air untuk antisipasi hujan lokal.',
-        'Pastikan pompa dewatering area pondasi dalam kondisi siap standby.',
-      ],
-      forecast3Days: [
-        { day: 'Besok', condition: 'Hujan Ringan Sore', temp: '29°C', rainChance: '65%' },
-        { day: 'Lusa', condition: 'Cerah Berawan', temp: '33°C', rainChance: '20%' },
-        { day: 'H+3', condition: 'Berawan Tebal', temp: '30°C', rainChance: '40%' },
-      ],
-      lastUpdated: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
-    };
+    const rawLat = parseFloat(String(req.query.lat ?? '-6.6575'));
+    const rawLon = parseFloat(String(req.query.lon ?? '108.2256'));
+    const lat = Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : -6.6575;
+    const lon = Number.isFinite(rawLon) && rawLon >= -180 && rawLon <= 180 ? rawLon : 108.2256;
+    const locationLabel = String(req.query.location || 'Jatitujuh, Majalengka');
+    const cacheKey = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+    const force = req.query.force === 'true';
 
-    const fallbackSources = [
-      {
-        title: 'Prakiraan Cuaca Jatitujuh Majalengka (BMKG)',
-        uri: 'https://www.bmkg.go.id',
-      },
-    ];
-
-    // Return cached weather data if available and fresh
+    const cachedEntry = weatherCacheMap.get(cacheKey);
     const now = Date.now();
-    if (weatherCache && now - weatherCache.timestamp < CACHE_TTL_MS && req.query.force !== 'true') {
+    if (cachedEntry && now - cachedEntry.timestamp < CACHE_TTL_MS && !force) {
       return res.json({
         success: true,
-        data: weatherCache.data,
-        sources: weatherCache.sources,
         cached: true,
+        location: locationLabel,
+        data: { rawOpenMeteo: cachedEntry.rawOpenMeteo },
+        sources: [{ title: 'Open-Meteo Weather API', uri: 'https://open-meteo.com' }],
       });
     }
 
     try {
-      const apiKey = process.env.GEMINI_API_KEY;
-
-      if (!apiKey) {
-        return res.json({
-          success: true,
-          data: fallbackData,
-          sources: fallbackSources,
-          isFallback: true,
-        });
-      }
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
+      const params = new URLSearchParams({
+        latitude: lat.toFixed(4),
+        longitude: lon.toFixed(4),
+        current: [
+          'temperature_2m',
+          'relative_humidity_2m',
+          'apparent_temperature',
+          'is_day',
+          'precipitation',
+          'rain',
+          'weather_code',
+          'cloud_cover',
+          'surface_pressure',
+          'wind_speed_10m',
+          'wind_direction_10m',
+          'wind_gusts_10m',
+        ].join(','),
+        hourly: [
+          'temperature_2m',
+          'precipitation_probability',
+          'precipitation',
+          'weather_code',
+          'wind_speed_10m',
+          'uv_index',
+        ].join(','),
+        daily: [
+          'weather_code',
+          'temperature_2m_max',
+          'temperature_2m_min',
+          'precipitation_probability_max',
+          'precipitation_sum',
+          'wind_speed_10m_max',
+          'uv_index_max',
+          'sunrise',
+          'sunset',
+        ].join(','),
+        timezone: 'Asia/Jakarta',
+        forecast_days: '7',
       });
 
-      const prompt = `Berikan informasi prakiraan cuaca real-time dan 3 hari ke depan untuk lokasi proyek konstruksi di Jatitujuh, Kabupaten Majalengka, Jawa Barat, Indonesia.
-Berikan analisis dampak teknis terhadap pekerjaan lapangan (pengecoran beton, operasi alat berat, pengerjaan luar, K3) serta rekomendasi praktis untuk Site Manager.`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-flash-latest',
-        contents: prompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              location: { type: Type.STRING },
-              temperature: { type: Type.STRING },
-              condition: { type: Type.STRING },
-              humidity: { type: Type.STRING },
-              windSpeed: { type: Type.STRING },
-              rainChance: { type: Type.STRING },
-              impactAnalysis: {
-                type: Type.OBJECT,
-                properties: {
-                  concretePouring: { type: Type.STRING },
-                  heavyEquipment: { type: Type.STRING },
-                  outdoorWork: { type: Type.STRING },
-                  k3Safety: { type: Type.STRING },
-                },
-                required: ['concretePouring', 'heavyEquipment', 'outdoorWork', 'k3Safety'],
-              },
-              recommendations: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              forecast3Days: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    day: { type: Type.STRING },
-                    condition: { type: Type.STRING },
-                    temp: { type: Type.STRING },
-                    rainChance: { type: Type.STRING },
-                  },
-                  required: ['day', 'condition', 'temp', 'rainChance'],
-                },
-              },
-              lastUpdated: { type: Type.STRING },
-            },
-            required: [
-              'location',
-              'temperature',
-              'condition',
-              'humidity',
-              'windSpeed',
-              'rainChance',
-              'impactAnalysis',
-              'recommendations',
-              'forecast3Days',
-            ],
-          },
-        },
-      });
-
-      const text = response.text || '{}';
-      const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-      const sources = groundingChunks
-        .map((c: any) => ({
-          title: c.web?.title || c.web?.uri || 'Google Search Grounding',
-          uri: c.web?.uri || '#',
-        }))
-        .filter((s: any) => s.uri !== '#');
-
-      let parsed = fallbackData;
-      try {
-        parsed = JSON.parse(text);
-      } catch (err) {
-        console.error('Failed to parse JSON from Gemini weather response:', err);
+      const upstream = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`);
+      if (!upstream.ok) {
+        throw new Error(`Open-Meteo HTTP ${upstream.status}`);
       }
+      const rawOpenMeteo = await upstream.json();
+      weatherCacheMap.set(cacheKey, { rawOpenMeteo, timestamp: Date.now() });
 
-      weatherCache = {
-        data: parsed,
-        sources: sources.length > 0 ? sources : fallbackSources,
-        timestamp: Date.now(),
-      };
-
-      res.json({
+      return res.json({
         success: true,
-        data: parsed,
-        sources: weatherCache.sources,
+        cached: false,
+        location: locationLabel,
+        data: { rawOpenMeteo },
+        sources: [{ title: 'Open-Meteo Weather API', uri: 'https://open-meteo.com' }],
       });
     } catch (error: any) {
-      // Log concise info without dumping raw API error objects
-      console.log('Weather API request handled with fallback or cached data.');
-
-      // Return fallback data gracefully without failing the HTTP request
-      res.json({
-        success: true,
-        data: weatherCache ? weatherCache.data : fallbackData,
-        sources: weatherCache ? weatherCache.sources : fallbackSources,
-        isFallback: true,
-        notice: 'Menggunakan data perkiraan cuaca cuaca alternatif karena batas kuota API sementara.',
+      if (cachedEntry) {
+        return res.json({
+          success: true,
+          cached: true,
+          stale: true,
+          location: locationLabel,
+          data: { rawOpenMeteo: cachedEntry.rawOpenMeteo },
+          sources: [{ title: 'Open-Meteo Weather API (cache)', uri: 'https://open-meteo.com' }],
+        });
+      }
+      return res.status(502).json({
+        success: false,
+        error: 'Gagal mengambil data cuaca real-time saat ini.',
       });
     }
   });

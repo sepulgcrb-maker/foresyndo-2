@@ -31,6 +31,10 @@ import {
   SupplierPartner,
   SupplierPurchaseOrder,
   ContractorTransaction,
+  LegalDocumentsBundle,
+  ContractAddendumItem,
+  HSEDataBundle,
+  RFINCRTicket,
 } from './types';
 
 import {
@@ -74,6 +78,10 @@ import { ContractorFinance } from './components/contractor/ContractorFinance';
 import { MaterialMonitoring } from './components/inventory/MaterialMonitoring';
 import { WorkforceMonitoring } from './components/workforce/WorkforceMonitoring';
 import { EquipmentMonitoring } from './components/equipment/EquipmentMonitoring';
+import { ContractLegalHub } from './components/contracts/ContractLegalHub';
+import { HSESafetyHub } from './components/hse/HSESafetyHub';
+import { RFINCRHub } from './components/quality/RFINCRHub';
+import { EVMAnalyticsPanel } from './components/schedule/EVMAnalyticsPanel';
 import { DocumentManagement } from './components/documents/DocumentManagement';
 import { FinalInspection } from './components/inspection/FinalInspection';
 import { ReportCenter } from './components/reports/ReportCenter';
@@ -540,18 +548,59 @@ export default function App() {
           ].permissions.allowedTabs = [
             ...initPerms.allowedTabs,
           ];
-        } else if (
-          !merged[
-            role
-          ].permissions.allowedTabs.includes(
-            'documents'
-          )
-        ) {
-          merged[
-            role
-          ].permissions.allowedTabs.push(
-            'documents'
-          );
+        } else {
+          if (
+            !merged[
+              role
+            ].permissions.allowedTabs.includes(
+              'documents'
+            )
+          ) {
+            merged[
+              role
+            ].permissions.allowedTabs.push(
+              'documents'
+            );
+          }
+          if (
+            !merged[
+              role
+            ].permissions.allowedTabs.includes(
+              'contracts'
+            )
+          ) {
+            merged[
+              role
+            ].permissions.allowedTabs.push(
+              'contracts'
+            );
+          }
+          if (
+            !merged[
+              role
+            ].permissions.allowedTabs.includes(
+              'hse'
+            )
+          ) {
+            merged[
+              role
+            ].permissions.allowedTabs.push(
+              'hse'
+            );
+          }
+          if (
+            !merged[
+              role
+            ].permissions.allowedTabs.includes(
+              'rfi-ncr'
+            )
+          ) {
+            merged[
+              role
+            ].permissions.allowedTabs.push(
+              'rfi-ncr'
+            );
+          }
         }
       }
     });
@@ -651,6 +700,164 @@ export default function App() {
     } catch {
       // ignore storage quota errors
     }
+  }, []);
+
+  const [
+    legalDocuments,
+    setLegalDocuments,
+  ] = useState<LegalDocumentsBundle | undefined>(() => {
+    try {
+      const saved = localStorage.getItem('FORESYNDO_LEGAL_DOCUMENTS');
+      return saved ? JSON.parse(saved) : undefined;
+    } catch {
+      return undefined;
+    }
+  });
+
+  const handleUpdateLegalDocuments = useCallback((nextDocs: LegalDocumentsBundle) => {
+    setLegalDocuments(nextDocs);
+    try {
+      localStorage.setItem('FORESYNDO_LEGAL_DOCUMENTS', JSON.stringify(nextDocs));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const [hseData, setHseData] = useState<HSEDataBundle>(() => {
+    try {
+      const saved = localStorage.getItem('FORESYNDO_HSE_DATA');
+      return saved ? JSON.parse(saved) : { inspections: [], permits: [] };
+    } catch {
+      return { inspections: [], permits: [] };
+    }
+  });
+
+  const handleUpdateHSEData = useCallback((next: HSEDataBundle) => {
+    setHseData(next);
+    try {
+      localStorage.setItem('FORESYNDO_HSE_DATA', JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const [rfiNcrTickets, setRfiNcrTickets] = useState<RFINCRTicket[]>(() => {
+    try {
+      const saved = localStorage.getItem('FORESYNDO_RFI_NCR_DATA');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleUpdateRfiNcrTickets = useCallback((next: RFINCRTicket[]) => {
+    setRfiNcrTickets(next);
+    try {
+      localStorage.setItem('FORESYNDO_RFI_NCR_DATA', JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const handleApplyAddendumToProject = useCallback((addendum: ContractAddendumItem) => {
+    const prevContractVal = addendum.previousContractValue || 0;
+    const newContractVal = Math.max(0, addendum.newContractValue);
+    const linkedWorkItems = (addendum.items || []).filter(
+      (i) => i.sourceType === 'WorkItem' && i.sourceRef
+    );
+    const shouldRecalcTermin =
+      addendum.recalculateTermin !== false && addendum.valueDelta !== 0 && newContractVal >= 0;
+
+    setProject((prev) => ({
+      ...prev,
+      contractValue: newContractVal,
+      targetEndDate: addendum.newEndDate || prev.targetEndDate,
+    }));
+
+    if (linkedWorkItems.length > 0) {
+      const nowIso = new Date().toISOString();
+      setWorkItems((prev) =>
+        prev.map((wi) => {
+          const matches = linkedWorkItems.filter((it) => it.sourceRef === wi.id);
+          if (matches.length === 0) return wi;
+          let targetVol = wi.volumeTarget ?? 0;
+          matches.forEach((m) => {
+            if (typeof m.finalVolume === 'number' && Number.isFinite(m.finalVolume)) {
+              targetVol = Math.max(0, m.finalVolume);
+            } else {
+              const signed = m.changeKind === 'Tambah' ? Number(m.volume) || 0 : -(Number(m.volume) || 0);
+              targetVol = Math.max(0, Number((targetVol + signed).toFixed(4)));
+            }
+          });
+          return { ...wi, volumeTarget: targetVol, updatedAt: nowIso };
+        })
+      );
+    }
+
+    if (shouldRecalcTermin) {
+      setPaymentTerms((prev) =>
+        prev.map((t) => {
+          if (t.status === 'Dibayar') return t;
+          const newGross = Math.round((newContractVal * (t.termValuePercent || 0)) / 100);
+          const newDpDed =
+            t.dpDeductionValue && prevContractVal > 0
+              ? Math.round((t.dpDeductionValue / prevContractVal) * newContractVal)
+              : t.dpDeductionValue || 0;
+          const newRetention = Math.round((newGross * (t.retentionPercent || 0)) / 100);
+          const newNet = Math.max(0, newGross - newDpDed - newRetention);
+          return {
+            ...t,
+            grossValue: newGross,
+            dpDeductionValue: newDpDed,
+            retentionValue: newRetention,
+            netPayableValue: newNet,
+          };
+        })
+      );
+    }
+
+    if (addendum.timeDeltaDays !== 0) {
+      setLegalDocuments((prevDocs) => {
+        if (!prevDocs) return prevDocs;
+        const nextDocs: LegalDocumentsBundle = {
+          ...prevDocs,
+          spmk: {
+            ...prevDocs.spmk,
+            endDate: addendum.newEndDate || prevDocs.spmk.endDate,
+            durationDays: Math.max(1, (prevDocs.spmk.durationDays || 365) + addendum.timeDeltaDays),
+          },
+        };
+        try {
+          localStorage.setItem('FORESYNDO_LEGAL_DOCUMENTS', JSON.stringify(nextDocs));
+        } catch {
+          // ignore
+        }
+        return nextDocs;
+      });
+    }
+
+    const extraNotes = [
+      shouldRecalcTermin ? 'Termin belum dibayar dihitung ulang proporsional' : null,
+      linkedWorkItems.length > 0 ? `${linkedWorkItems.length} item jadwal diperbarui` : null,
+    ].filter(Boolean);
+
+    setNotifications((prev) => [
+      {
+        id: `notif-add-${Date.now()}`,
+        title: `Addendum ${addendum.number} Disetujui`,
+        message: `Nilai kontrak diperbarui ke ${new Intl.NumberFormat('id-ID', {
+          style: 'currency',
+          currency: 'IDR',
+          maximumFractionDigits: 0,
+        }).format(newContractVal)} dan target selesai menjadi ${addendum.newEndDate}${
+          extraNotes.length > 0 ? ` (${extraNotes.join(', ')}).` : '.'
+        }`,
+        type: 'success',
+        date: new Date().toISOString().split('T')[0],
+        isRead: false,
+      },
+      ...prev,
+    ]);
   }, []);
 
   // ============================================================
@@ -1619,6 +1826,48 @@ export default function App() {
         setBastDocumentData(remoteData.bastDocumentData);
       }
 
+      if (
+        remoteData.legalDocuments &&
+        typeof remoteData.legalDocuments === 'object'
+      ) {
+        setLegalDocuments(remoteData.legalDocuments);
+        try {
+          localStorage.setItem(
+            'FORESYNDO_LEGAL_DOCUMENTS',
+            JSON.stringify(remoteData.legalDocuments)
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      if (
+        remoteData.hseData &&
+        typeof remoteData.hseData === 'object'
+      ) {
+        setHseData(remoteData.hseData);
+        try {
+          localStorage.setItem(
+            'FORESYNDO_HSE_DATA',
+            JSON.stringify(remoteData.hseData)
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      if (Array.isArray(remoteData.rfiNcrTickets)) {
+        setRfiNcrTickets(remoteData.rfiNcrTickets);
+        try {
+          localStorage.setItem(
+            'FORESYNDO_RFI_NCR_DATA',
+            JSON.stringify(remoteData.rfiNcrTickets)
+          );
+        } catch {
+          // ignore
+        }
+      }
+
       console.log('[SUPABASE -> REACT] project_info loaded into state:', remoteData.projectInfo?.name);
       console.log('[SUPABASE -> REACT] work_items loaded into state:', remoteData.workItems?.length ?? 0);
       console.log('[SUPABASE -> REACT] daily_logs loaded into state:', remoteData.dailyLogs?.length ?? 0);
@@ -1898,6 +2147,12 @@ export default function App() {
 
         bastDocumentData,
 
+        legalDocuments,
+
+        hseData,
+
+        rfiNcrTickets,
+
         syncedBy: `${
           currentRole
         } - ${
@@ -1930,6 +2185,9 @@ export default function App() {
       stakeholderProfiles,
       bastInspections,
       bastDocumentData,
+      legalDocuments,
+      hseData,
+      rfiNcrTickets,
       currentRole,
     ]);
 
@@ -2114,6 +2372,9 @@ export default function App() {
     stakeholderProfiles,
     bastInspections,
     bastDocumentData,
+    legalDocuments,
+    hseData,
+    rfiNcrTickets,
     cloudStatus,
     buildCloudPayload,
   ]);
@@ -4764,17 +5025,26 @@ export default function App() {
 
               {activeTab ===
                 'scurve' && (
-                <SCurveChart
-                  workItems={
-                    workItems
-                  }
-                  project={
-                    project
-                  }
-                  onAddAuditLog={
-                    addAuditLog
-                  }
-                />
+                <>
+                  <SCurveChart
+                    workItems={
+                      workItems
+                    }
+                    project={
+                      project
+                    }
+                    onAddAuditLog={
+                      addAuditLog
+                    }
+                  />
+                  <EVMAnalyticsPanel
+                    project={project}
+                    workItems={workItems}
+                    contractorTransactions={contractorTransactions}
+                    paymentTerms={paymentTerms}
+                    onAddAuditLog={addAuditLog}
+                  />
+                </>
               )}
 
               {activeTab ===
@@ -5032,6 +5302,44 @@ export default function App() {
               )}
 
               {activeTab ===
+                'contracts' && (
+                <ContractLegalHub
+                  project={
+                    project
+                  }
+                  workItems={
+                    workItems
+                  }
+                  paymentTerms={
+                    paymentTerms
+                  }
+                  legalDocuments={
+                    legalDocuments
+                  }
+                  userRole={
+                    currentRole
+                  }
+                  activeUserName={
+                    userNameMap[
+                      currentRole
+                    ]
+                  }
+                  onUpdateLegalDocuments={
+                    handleUpdateLegalDocuments
+                  }
+                  onApplyAddendumToProject={
+                    handleApplyAddendumToProject
+                  }
+                  onAddAuditLog={
+                    addAuditLog
+                  }
+                  onNavigateTab={(tab) =>
+                    setActiveTab(tab)
+                  }
+                />
+              )}
+
+              {activeTab ===
                 'documents' && (
                 <DocumentManagement
                   documents={
@@ -5136,6 +5444,50 @@ export default function App() {
                   photos={
                     photos
                   }
+                  legalDocuments={
+                    legalDocuments
+                  }
+                  hseData={hseData}
+                  rfiNcrTickets={rfiNcrTickets}
+                  contractorTransactions={contractorTransactions}
+                  onAddAuditLog={
+                    addAuditLog
+                  }
+                  onOpenContractsTab={() =>
+                    setActiveTab('contracts')
+                  }
+                  onNavigateTab={(tab) => setActiveTab(tab)}
+                />
+              )}
+
+              {activeTab === 'hse' && (
+                <HSESafetyHub
+                  project={project}
+                  hseData={hseData}
+                  userRole={currentRole}
+                  activeUserName={userNameMap[currentRole]}
+                  onUpdateHSEData={(next, auditTitle, auditDetail) => {
+                    handleUpdateHSEData(next);
+                    addAuditLog(auditTitle, auditDetail);
+                  }}
+                  onAddAuditLog={addAuditLog}
+                />
+              )}
+
+              {activeTab === 'rfi-ncr' && (
+                <RFINCRHub
+                  project={project}
+                  documents={documents}
+                  workItems={workItems}
+                  tickets={rfiNcrTickets}
+                  userRole={currentRole}
+                  activeUserName={userNameMap[currentRole]}
+                  onUpdateTickets={(next, auditTitle, auditDetail) => {
+                    handleUpdateRfiNcrTickets(next);
+                    addAuditLog(auditTitle, auditDetail);
+                  }}
+                  onOpenDocumentsTab={() => setActiveTab('documents')}
+                  onAddAuditLog={addAuditLog}
                 />
               )}
             </>

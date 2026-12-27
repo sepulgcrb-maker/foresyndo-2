@@ -49,6 +49,7 @@ import {
   Copy,
   KeyRound,
   Files,
+  FileSignature,
 } from 'lucide-react';
 import { RoleBadge } from './RoleBadge';
 import { SafeImage } from './SafeImage';
@@ -89,6 +90,9 @@ const MODULE_ITEMS: ModuleItem[] = [
   { id: 'materials', label: 'Monitoring Material', desc: 'Inventaris bahan bangunan, SPB, & deteksi dini defisit stok', icon: Boxes },
   { id: 'workforce', label: 'Tenaga Kerja', desc: 'Alokasi tukang/mandor, jam kerja, & perhitungan upah harian', icon: Users },
   { id: 'equipment', label: 'Monitoring Alat', desc: 'Jam operasional (HM), kondisi, & perawatan alat berat', icon: Truck },
+  { id: 'contracts', label: 'Kontrak, Hukum & CCO', desc: 'Draft Kontrak Kerjasama (SPK), SPMK, SPL, serta Addendum & CCO (volume, nilai kontrak, EOT)', icon: FileSignature },
+  { id: 'hse', label: 'K3 / SMKK & Izin Kerja', desc: 'Log inspeksi K3, kepatuhan APD, insiden kerja, serta Surat Izin Kerja (PTW)', icon: HardHat },
+  { id: 'rfi-ncr', label: 'RFI & NCR (Mutu)', desc: 'Tiket Request for Information (RFI) dan Non-Conformance Report (NCR) terhubung ke Dokumen & MK', icon: AlertCircle },
   { id: 'documents', label: 'Manajemen Dokumen Proyek', desc: 'Arsip PDF kontrak, gambar teknis DED/Shop Drawing, & notulen rapat SCM', icon: Files },
   { id: 'inspection', label: 'Inspeksi & BAST Akhir', desc: 'Audit mutu, punch list cacat, & penandatanganan BAST PHO/FHO', icon: ShieldCheck },
   { id: 'reports', label: 'Pusat Laporan Resmi', desc: 'Ekspor laporan mingguan/bulanan berformat PDF & Excel', icon: FileSpreadsheet },

@@ -7,6 +7,10 @@ import {
   MaterialItem,
   PhotoItem,
   PDFCustomExportOptions,
+  LegalDocumentsBundle,
+  HSEDataBundle,
+  RFINCRTicket,
+  ContractorTransaction,
 } from '../../types';
 import { OFFICIAL_RAB_DOCUMENT } from '../../data/initialData';
 import { QRSignature } from '../common/QRSignature';
@@ -22,8 +26,29 @@ import {
   Camera,
   Layers,
   Sparkles,
+  FileSignature,
+  ScrollText,
+  MapPin,
+  FileDiff,
+  FileDown,
+  HardHat,
+  AlertCircle,
+  Activity,
 } from 'lucide-react';
 import { generatePDFReport, generateExcelReport } from '../../utils/exportEngine';
+import {
+  generateContractDraftPDF,
+  generateSPMKPDF,
+  generateSPLPDF,
+  generateLegalBundlePDF,
+} from '../../utils/legalPdfExporter';
+import {
+  generateHSEPDF,
+  generateRFINCRPDF,
+  generateEVMPDF,
+} from '../../utils/operationsPdfExporter';
+import { createDefaultLegalDocuments } from '../contracts/ContractLegalHub';
+import { showToast } from '../common/AppDialogHost';
 import {
   formatIDR,
   calculatePhysicalProgress,
@@ -40,6 +65,13 @@ interface ReportCenterProps {
   dailyLogs: DailyLog[];
   materials: MaterialItem[];
   photos?: PhotoItem[];
+  legalDocuments?: LegalDocumentsBundle;
+  hseData?: HSEDataBundle;
+  rfiNcrTickets?: RFINCRTicket[];
+  contractorTransactions?: ContractorTransaction[];
+  onAddAuditLog?: (action: string, details: string) => void;
+  onOpenContractsTab?: () => void;
+  onNavigateTab?: (tab: 'hse' | 'rfi-ncr' | 'scurve') => void;
 }
 
 type ReportType =
@@ -60,7 +92,16 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
   dailyLogs,
   materials,
   photos = [],
+  legalDocuments,
+  hseData,
+  rfiNcrTickets = [],
+  contractorTransactions = [],
+  onAddAuditLog,
+  onOpenContractsTab,
+  onNavigateTab,
 }) => {
+  const effectiveLegalDocs: LegalDocumentsBundle = legalDocuments || createDefaultLegalDocuments(project);
+  const effectiveHSE: HSEDataBundle = hseData || { inspections: [], permits: [] };
   const [selectedReport, setSelectedReport] = useState<ReportType>('Progress');
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
 
@@ -234,6 +275,241 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
             </div>
           );
         })}
+      </div>
+
+      {/* Dokumen Legalitas Proyek (SPK, SPMK, SPL & Addendum) Integration */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+              <FileSignature className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                Bundel Dokumen Legalitas Proyek (SPK, SPMK, SPL &amp; Addendum)
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Ekspor langsung dokumen legal bertanda tangan QR Code dari menu Kontrak, termasuk {(effectiveLegalDocs.addendums || []).length} Addendum / CCO tercatat.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenContractsTab && (
+              <button
+                type="button"
+                onClick={onOpenContractsTab}
+                className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Kelola Kontrak →
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                generateLegalBundlePDF(project, paymentTerms, effectiveLegalDocs);
+                onAddAuditLog?.('Ekspor Bundel Legal (Pusat Laporan)', `Mengunduh Bundel Lengkap SPK, SPMK, SPL & Addendum proyek ${project.name}.`);
+                showToast('Bundel PDF Legal Lengkap berhasil diekspor.', 'success');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-sky-600 hover:bg-slate-800 dark:hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileDown className="w-3.5 h-3.5" /> Bundel Lengkap PDF
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              generateContractDraftPDF(project, paymentTerms, effectiveLegalDocs.contractDraft, effectiveLegalDocs.spmk.durationDays);
+              onAddAuditLog?.('Ekspor PDF Draft Kontrak', `Mengunduh Draft Kontrak ${effectiveLegalDocs.contractDraft.documentNumber} dari Pusat Laporan.`);
+              showToast('PDF Draft Kontrak (SPK) berhasil diekspor.', 'success');
+            }}
+            className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-sky-50 dark:hover:bg-sky-500/10 border border-slate-200 dark:border-slate-700 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FileSignature className="w-4 h-4 text-sky-500 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">Draft Kontrak (SPK)</p>
+                <p className="text-[10px] text-slate-500 truncate">{effectiveLegalDocs.contractDraft.status}</p>
+              </div>
+            </div>
+            <Download className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              generateSPMKPDF(project, effectiveLegalDocs.spmk, effectiveLegalDocs.contractDraft.signedCity);
+              onAddAuditLog?.('Ekspor PDF SPMK', `Mengunduh SPMK ${effectiveLegalDocs.spmk.letterNumber} dari Pusat Laporan.`);
+              showToast('PDF SPMK berhasil diekspor.', 'success');
+            }}
+            className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-amber-50 dark:hover:bg-amber-500/10 border border-slate-200 dark:border-slate-700 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ScrollText className="w-4 h-4 text-amber-500 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">SPMK</p>
+                <p className="text-[10px] text-slate-500 truncate">{effectiveLegalDocs.spmk.status}</p>
+              </div>
+            </div>
+            <Download className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              generateSPLPDF(project, effectiveLegalDocs.spl, effectiveLegalDocs.contractDraft.signedCity);
+              onAddAuditLog?.('Ekspor PDF SPL', `Mengunduh SPL ${effectiveLegalDocs.spl.letterNumber} dari Pusat Laporan.`);
+              showToast('PDF SPL berhasil diekspor.', 'success');
+            }}
+            className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 border border-slate-200 dark:border-slate-700 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <MapPin className="w-4 h-4 text-emerald-500 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">SPL</p>
+                <p className="text-[10px] text-slate-500 truncate">{effectiveLegalDocs.spl.status}</p>
+              </div>
+            </div>
+            <Download className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              generateLegalBundlePDF(project, paymentTerms, effectiveLegalDocs);
+              onAddAuditLog?.('Ekspor PDF Rekap Addendum', `Mengunduh bundel lengkap termasuk ${(effectiveLegalDocs.addendums || []).length} Addendum/CCO.`);
+              showToast('Bundel PDF termasuk Addendum & CCO berhasil diekspor.', 'success');
+            }}
+            className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-violet-50 dark:hover:bg-violet-500/10 border border-slate-200 dark:border-slate-700 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FileDiff className="w-4 h-4 text-violet-500 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">Addendum &amp; CCO</p>
+                <p className="text-[10px] text-slate-500 truncate">{(effectiveLegalDocs.addendums || []).length} dokumen</p>
+              </div>
+            </div>
+            <Download className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+          </button>
+        </div>
+      </div>
+
+      {/* Laporan Operasional Baru: K3/SMKK, RFI/NCR & EVM */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg space-y-4">
+        <div>
+          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+            Laporan Operasional: K3 / SMKK, RFI &amp; NCR, serta Analisis EVM
+          </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Ekspor PDF resmi langsung dari modul keselamatan kerja, kontrol mutu teknis, dan kinerja biaya jadwal (EVM).
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/25 flex flex-col justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <HardHat className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white">K3 / SMKK &amp; PTW</p>
+                <p className="text-[10px] text-slate-500">
+                  {effectiveHSE.inspections.length} log inspeksi • {effectiveHSE.permits.length} izin PTW
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('hse')}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Buka
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  generateHSEPDF(project, effectiveHSE);
+                  onAddAuditLog?.('Ekspor PDF K3 / SMKK (Pusat Laporan)', `Mengunduh laporan K3 & PTW proyek ${project.name}.`);
+                  showToast('PDF Laporan K3 / SMKK & PTW berhasil diekspor.', 'success');
+                }}
+                className="flex-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" /> Ekspor PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-indigo-500/5 border border-indigo-500/25 flex flex-col justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white">Rekap RFI &amp; NCR</p>
+                <p className="text-[10px] text-slate-500">
+                  {rfiNcrTickets.length} tiket tercatat • {rfiNcrTickets.filter((t) => t.status !== 'Ditutup' && t.status !== 'Ditolak').length} terbuka
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('rfi-ncr')}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Buka
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  generateRFINCRPDF(project, rfiNcrTickets);
+                  onAddAuditLog?.('Ekspor PDF RFI & NCR (Pusat Laporan)', `Mengunduh rekap RFI & NCR proyek ${project.name}.`);
+                  showToast('PDF Rekap RFI & NCR berhasil diekspor.', 'success');
+                }}
+                className="flex-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" /> Ekspor PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/25 flex flex-col justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Activity className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white">Analisis EVM (Biaya)</p>
+                <p className="text-[10px] text-slate-500">
+                  PV, EV, AC, SPI, CPI, EAC &amp; VAC
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('scurve')}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Buka
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  generateEVMPDF(project, workItems, contractorTransactions, paymentTerms);
+                  onAddAuditLog?.('Ekspor PDF EVM (Pusat Laporan)', `Mengunduh analisis EVM proyek ${project.name}.`);
+                  showToast('PDF Analisis EVM berhasil diekspor.', 'success');
+                }}
+                className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" /> Ekspor PDF
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
 

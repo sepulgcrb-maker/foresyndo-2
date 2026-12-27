@@ -53,9 +53,17 @@ import {
   Sparkles,
   Download,
   ChevronDown,
+  CloudSun,
+  Droplets,
 } from 'lucide-react';
 import { formatIDR } from '../../utils/calculations';
 import { generateProjectCalendarPDF } from '../../utils/exportEngine';
+import {
+  DailyForecastItem,
+  fetchRealtimeWeather,
+  getSavedWeatherLocation,
+} from '../../utils/weatherService';
+import { WeatherIconGlyph } from '../dashboard/WeatherWidget';
 
 interface ProjectCalendarProps {
   project: ProjectInfo;
@@ -118,6 +126,26 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
   const [isPdfMenuOpen, setIsPdfMenuOpen] = useState(false);
   const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
   const pdfMenuRef = useRef<HTMLDivElement | null>(null);
+  const [weatherForecast, setWeatherForecast] = useState<DailyForecastItem[]>([]);
+  const [weatherLocLabel, setWeatherLocLabel] = useState<string>('Jatitujuh, Majalengka');
+
+  useEffect(() => {
+    let active = true;
+    const loc = getSavedWeatherLocation();
+    setWeatherLocLabel(loc.label);
+    fetchRealtimeWeather(loc, { force: false })
+      .then((res) => {
+        if (active && res.daily) {
+          setWeatherForecast(res.daily.slice(0, 7));
+        }
+      })
+      .catch(() => {
+        // non-blocking weather hint
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -549,6 +577,90 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
           <p className="text-[11px] text-slate-400 mt-2">Tagihan termin klaim kontraktor</p>
         </div>
       </div>
+
+      {/* Real-Time Weather Concrete Pouring Recommendations */}
+      {weatherForecast.length > 0 && (
+        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-slate-800 shadow-md space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                <CloudSun className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-black text-slate-900 dark:text-white">
+                  Saran Jadwal Pengecoran Beton (Cuaca Real-Time 7 Hari)
+                </h4>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  Lokasi: {weatherLocLabel} • Klik &ldquo;Jadwalkan Cor&rdquo; pada hari berstatus Ideal untuk menambah agenda otomatis.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-[10px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">Ideal (&lt;35%)</span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">Waspada (35-65%)</span>
+              <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">Hindari (&gt;65%)</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {weatherForecast.map((day) => {
+              const rating =
+                day.rainChance > 65 || day.precipitationSum >= 6
+                  ? { label: 'Hindari', cls: 'border-rose-300/70 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-500/10', badge: 'bg-rose-500/20 text-rose-600 dark:text-rose-300' }
+                  : day.rainChance >= 35 || day.precipitationSum >= 2
+                  ? { label: 'Waspada', cls: 'border-amber-300/70 dark:border-amber-500/35 bg-amber-50/70 dark:bg-amber-500/10', badge: 'bg-amber-500/20 text-amber-700 dark:text-amber-300' }
+                  : { label: 'Ideal', cls: 'border-emerald-300/70 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-500/10', badge: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' };
+
+              return (
+                <div
+                  key={day.dateIso}
+                  className={`p-2.5 rounded-xl border text-center flex flex-col justify-between gap-1.5 ${rating.cls}`}
+                >
+                  <div>
+                    <p className="text-[11px] font-black text-slate-900 dark:text-white">{day.dayLabel}</p>
+                    <p className="text-[9px] text-slate-500 dark:text-slate-400">{day.dateShort}</p>
+                  </div>
+                  <div className="flex justify-center">
+                    <WeatherIconGlyph kind={day.icon} className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-[10px] font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                      {day.tempMin}°–{day.tempMax}°C
+                    </p>
+                    <p className="text-[9px] text-blue-600 dark:text-blue-400 font-semibold flex items-center justify-center gap-0.5 tabular-nums">
+                      <Droplets className="w-2.5 h-2.5" /> {day.rainChance}%
+                    </p>
+                    <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-black ${rating.badge}`}>
+                      {rating.label}
+                    </span>
+                  </div>
+                  {canEdit && rating.label !== 'Hindari' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewEvent({
+                          title: `Pengecoran Beton (${rating.label} Cuaca)`,
+                          date: day.dateIso,
+                          type: 'milestone',
+                          status: 'Mendatang',
+                          description: `Dijadwalkan berdasarkan rekomendasi cuaca real-time ${weatherLocLabel}: ${day.conditionLabel}, suhu ${day.tempMin}–${day.tempMax}°C, peluang hujan ${day.rainChance}%, curah hujan prakiraan ${day.precipitationSum.toFixed(1)} mm.`,
+                          location: 'Area Pengecoran Struktur',
+                          assignedRole: 'Site Manager',
+                          isCustom: true,
+                        });
+                        setIsAddModalOpen(true);
+                      }}
+                      className="mt-0.5 px-2 py-1 rounded-lg bg-slate-900 dark:bg-sky-600 hover:bg-slate-800 dark:hover:bg-sky-700 text-white text-[9px] font-bold cursor-pointer transition-colors"
+                    >
+                      Jadwalkan Cor
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">

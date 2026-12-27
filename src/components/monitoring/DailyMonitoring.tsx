@@ -35,6 +35,7 @@ import {
   uploadDataUrlToSupabaseStorage,
   isSupabaseStorageUrl,
 } from '../../lib/supabaseStorage';
+import { fetchRealtimeWeather, getSavedWeatherLocation } from '../../utils/weatherService';
 
 interface DailyMonitoringProps {
   dailyLogs: DailyLog[];
@@ -60,7 +61,18 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
   const [isFetchingWeather, setIsFetchingWeather] = useState(false);
-  const [weatherInfo, setWeatherInfo] = useState<{ temp?: number; condition?: WeatherCondition; error?: string } | null>(null);
+  const [weatherInfo, setWeatherInfo] = useState<{
+    temp?: number;
+    humidity?: number;
+    windSpeed?: number;
+    windGusts?: number;
+    precipitation?: number;
+    rainChance?: number;
+    condition?: WeatherCondition;
+    label?: string;
+    updatedAt?: string;
+    error?: string;
+  } | null>(null);
 
   // Photo Preview / Lightbox state
   const [previewPhoto, setPreviewPhoto] = useState<{
@@ -180,38 +192,50 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
     showToast('Laporan harian berhasil dihapus.', 'success');
   };
 
-  // Function to fetch realtime weather from Open-Meteo API for Jatitujuh, Majalengka (-6.6575, 108.2256)
+  // Fetch real-time weather telemetry via shared weatherService (Open-Meteo)
   const fetchJatitujuhWeather = async () => {
     setIsFetchingWeather(true);
     setWeatherInfo(null);
     try {
-      const response = await fetch(
-        'https://api.open-meteo.com/v1/forecast?latitude=-6.6575&longitude=108.2256&current_weather=true'
-      );
-      if (!response.ok) throw new Error('Respon server cuaca tidak valid');
-      const data = await response.json();
-      const code = data.current_weather?.weathercode;
-      const temp = data.current_weather?.temperature;
-
-      let mappedCondition: WeatherCondition = 'Cerah';
-      if (code === 0) {
-        mappedCondition = 'Cerah';
-      } else if ([1, 2, 3, 45, 48].includes(code)) {
-        mappedCondition = 'Berawan';
-      } else if ([51, 53, 55, 56, 57, 61, 63, 80, 81].includes(code)) {
-        mappedCondition = 'Hujan Gerimis';
-      } else if ([65, 66, 67, 71, 73, 75, 77, 82, 85, 86, 95, 96, 99].includes(code)) {
-        mappedCondition = 'Hujan Lebat';
-      }
-
-      setNewLog((prev) => ({ ...prev, weather: mappedCondition }));
-      setWeatherInfo({ temp, condition: mappedCondition });
+      const loc = getSavedWeatherLocation();
+      const data = await fetchRealtimeWeather(loc, { force: true });
+      setNewLog((prev) => ({ ...prev, weather: data.appCondition }));
+      setWeatherInfo({
+        temp: Math.round(data.temperature),
+        humidity: data.humidity,
+        windSpeed: Math.round(data.windSpeed),
+        windGusts: Math.round(data.windGusts),
+        precipitation: data.precipitation,
+        rainChance: data.rainChanceNow,
+        condition: data.appCondition,
+        label: data.conditionLabel,
+        updatedAt: data.lastUpdatedWIB,
+      });
     } catch (err) {
       console.warn('Weather fetch notice:', err);
       setWeatherInfo({ error: 'Gagal memuat cuaca otomatis (Gunakan opsi manual)' });
     } finally {
       setIsFetchingWeather(false);
     }
+  };
+
+  const isRainRiskActive = Boolean(
+    weatherInfo &&
+      (weatherInfo.condition === 'Hujan Gerimis' ||
+        weatherInfo.condition === 'Hujan Lebat' ||
+        (weatherInfo.rainChance ?? 0) >= 60 ||
+        (weatherInfo.precipitation ?? 0) > 0.2)
+  );
+
+  const handleAppendRainDelayNote = () => {
+    if (!weatherInfo) return;
+    const stamp = weatherInfo.updatedAt || new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+    const noteText = `[RAIN DELAY OTOMATIS - ${stamp}] Kondisi: ${weatherInfo.label || weatherInfo.condition} | Suhu: ${weatherInfo.temp ?? '-'}°C | Curah hujan: ${weatherInfo.precipitation ?? 0} mm/jam | Peluang hujan: ${weatherInfo.rainChance ?? 0}% | Angin: ${weatherInfo.windSpeed ?? '-'} km/j (gust ${weatherInfo.windGusts ?? '-'} km/j). Rekomendasi: Hentikan sementara pengecoran terbuka & pekerjaan ketinggian, amankan material peka air, dan dokumentasikan jam henti cuaca.`;
+    setNewLog((prev) => ({
+      ...prev,
+      notes: prev.notes?.trim() ? `${prev.notes.trim()}\n${noteText}` : noteText,
+    }));
+    showToast('Catatan Rain Delay resmi berhasil ditambahkan ke kolom Catatan.', 'success');
   };
 
   const handleOpenModal = () => {
@@ -602,7 +626,7 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
               </div>
 
               {/* Realtime Weather Info Card */}
-              <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-[11px]">
+              <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                   <MapPin className="w-3.5 h-3.5 text-orange-500 shrink-0" />
                   <span className="font-semibold">Lokasi Proyek:</span> Jatitujuh, Majalengka
@@ -612,15 +636,38 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
                     <Loader2 className="w-3 h-3 animate-spin" /> Mengambil cuaca...
                   </span>
                 ) : weatherInfo?.temp !== undefined ? (
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md">
-                    {weatherInfo.temp}°C ({weatherInfo.condition})
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md">
+                      {weatherInfo.temp}°C • {weatherInfo.label || weatherInfo.condition}
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Lembap {weatherInfo.humidity ?? '-'}% • Angin {weatherInfo.windSpeed ?? '-'} km/j • Hujan {weatherInfo.rainChance ?? '-'}%
+                    </span>
+                  </div>
                 ) : weatherInfo?.error ? (
                   <span className="text-amber-500 text-[10px]">{weatherInfo.error}</span>
                 ) : (
-                  <span className="text-slate-400 text-[10px]">Cuaca otomatis via Open-Meteo API</span>
+                  <span className="text-slate-400 text-[10px]">Cuaca otomatis real-time (Open-Meteo)</span>
                 )}
               </div>
+
+              {isRainRiskActive && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                    <CloudRain className="w-4 h-4 shrink-0" />
+                    <span>
+                      <strong>Deteksi Risiko Hujan:</strong> {weatherInfo?.label || weatherInfo?.condition} ({weatherInfo?.rainChance ?? 0}% • {weatherInfo?.precipitation ?? 0} mm/jam).
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAppendRainDelayNote}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-[10px] cursor-pointer shrink-0 transition-colors"
+                  >
+                    + Catat Rain Delay Otomatis
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

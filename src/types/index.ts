@@ -22,6 +22,9 @@ export type ActiveTab =
   | 'workforce'
   | 'equipment'
   | 'documents'
+  | 'contracts'
+  | 'hse'
+  | 'rfi-ncr'
   | 'reports'
   | 'inspection';
 
@@ -665,4 +668,259 @@ export interface ContractorTransaction {
   notes?: string;
   poId?: string; // Relasi opsional ke public.purchase_orders(id)
 }
+
+export interface LegalSignatureEntry {
+  signed: boolean;
+  name: string;
+  position: string;
+  signedAt?: string;
+}
+
+export interface ContractDraftData {
+  documentNumber: string;
+  signedDate: string;
+  signedCity: string;
+  status: 'Draft' | 'Menunggu Review' | 'Disetujui';
+  scopeSummary: string;
+  legalBasis: string;
+  penaltyRatePerDay: string;
+  maxPenaltyPercent: number;
+  maintenanceDays: number;
+  warrantyNotes: string;
+  forceMajeureNotes: string;
+  disputeResolution: string;
+  ownerAddress: string;
+  contractorAddress: string;
+  ownerSignature: LegalSignatureEntry;
+  contractorSignature: LegalSignatureEntry;
+  mkSignature: LegalSignatureEntry;
+  updatedAt?: string;
+}
+
+export interface SPMKData {
+  letterNumber: string;
+  issueDate: string;
+  contractRef: string;
+  startDate: string;
+  endDate: string;
+  durationDays: number;
+  status: 'Draft' | 'Terbit' | 'Diterima Kontraktor';
+  openingParagraph: string;
+  obligations: string[];
+  notes: string;
+  ownerSignature: LegalSignatureEntry;
+  contractorSignature: LegalSignatureEntry;
+  mkSignature: LegalSignatureEntry;
+  updatedAt?: string;
+}
+
+export interface SPLChecklistItem {
+  id: string;
+  label: string;
+  ready: boolean;
+  note?: string;
+}
+
+export interface SPLData {
+  letterNumber: string;
+  handoverDate: string;
+  contractRef: string;
+  siteLocation: string;
+  landArea: string;
+  boundaryNorth: string;
+  boundarySouth: string;
+  boundaryEast: string;
+  boundaryWest: string;
+  status: 'Draft' | 'Diserahkan' | 'Diverifikasi';
+  initialCondition: string;
+  checklist: SPLChecklistItem[];
+  notes: string;
+  ownerSignature: LegalSignatureEntry;
+  contractorSignature: LegalSignatureEntry;
+  mkSignature: LegalSignatureEntry;
+  updatedAt?: string;
+}
+
+export type AddendumType =
+  | 'CCO (Kerja Tambah/Kurang)'
+  | 'Perpanjangan Waktu (EOT)'
+  | 'Perubahan Spesifikasi'
+  | 'Gabungan (CCO + EOT)';
+
+export type AddendumStatus =
+  | 'Draft'
+  | 'Diajukan Kontraktor'
+  | 'Direview MK'
+  | 'Disetujui Owner'
+  | 'Ditolak';
+
+export interface AddendumLineItem {
+  id: string;
+  description: string;
+  changeKind: 'Tambah' | 'Kurang';
+  volume: number;
+  unit: string;
+  unitPrice: number;
+  sourceType?: 'RAB' | 'WorkItem' | 'Custom';
+  sourceRef?: string;
+  originalVolume?: number;
+  finalVolume?: number;
+}
+
+export interface ContractAddendumItem {
+  id: string;
+  number: string;
+  title: string;
+  type: AddendumType;
+  date: string;
+  contractRef: string;
+  reason: string;
+  items: AddendumLineItem[];
+  valueDelta: number; // Positive = tambah, Negative = kurang
+  timeDeltaDays: number; // Positive = perpanjangan hari kalender
+  previousContractValue: number;
+  newContractValue: number;
+  previousEndDate: string;
+  newEndDate: string;
+  status: AddendumStatus;
+  recalculateTermin?: boolean;
+  appliedToProject?: boolean;
+  appliedAt?: string;
+  ownerSignature: LegalSignatureEntry;
+  contractorSignature: LegalSignatureEntry;
+  mkSignature: LegalSignatureEntry;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export interface LegalDocumentsBundle {
+  contractDraft: ContractDraftData;
+  spmk: SPMKData;
+  spl: SPLData;
+  addendums?: ContractAddendumItem[];
+}
+
+// ============================================================
+// K3 / SMKK, INSPEKSI APD & SURAT IZIN KERJA (PTW)
+// ============================================================
+
+export type HSEInspectionType =
+  | 'Inspeksi APD'
+  | 'Inspeksi Area'
+  | 'Toolbox Meeting'
+  | 'Insiden Kerja'
+  | 'Near Miss';
+
+export type HSESeverity = 'Rendah' | 'Sedang' | 'Tinggi' | 'Kritis';
+
+export type HSEInspectionStatus = 'Terbuka' | 'Proses Perbaikan' | 'Selesai';
+
+export interface HSEInspectionItem {
+  id: string;
+  date: string;
+  type: HSEInspectionType;
+  location: string;
+  title: string;
+  description: string;
+  apdCompliancePercent?: number;
+  severity: HSESeverity;
+  status: HSEInspectionStatus;
+  inspector: string;
+  correctiveAction?: string;
+  participantsCount?: number;
+  updatedAt?: string;
+}
+
+export type PTWWorkType =
+  | 'Kerja di Ketinggian'
+  | 'Pekerjaan Panas / Las'
+  | 'Galian Dalam'
+  | 'Listrik Tegangan'
+  | 'Angkat Berat / Crane'
+  | 'Ruang Terbatas';
+
+export type PTWStatus =
+  | 'Draft'
+  | 'Diajukan'
+  | 'Disetujui MK'
+  | 'Aktif'
+  | 'Ditutup'
+  | 'Ditolak';
+
+export interface PTWChecklistItem {
+  id: string;
+  label: string;
+  checked: boolean;
+}
+
+export interface PTWPermitItem {
+  id: string;
+  number: string;
+  workType: PTWWorkType;
+  location: string;
+  description: string;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  workersCount: number;
+  hazards: string;
+  controls: string;
+  checklist: PTWChecklistItem[];
+  status: PTWStatus;
+  requestedBy: string;
+  contractorSignature: LegalSignatureEntry;
+  mkSignature: LegalSignatureEntry;
+  ownerSignature: LegalSignatureEntry;
+  updatedAt?: string;
+}
+
+export interface HSEDataBundle {
+  inspections: HSEInspectionItem[];
+  permits: PTWPermitItem[];
+  lastIncidentDate?: string;
+}
+
+// ============================================================
+// RFI (REQUEST FOR INFORMATION) & NCR (NON-CONFORMANCE REPORT)
+// ============================================================
+
+export type RFINCRType = 'RFI' | 'NCR';
+
+export type RFINCRPriority = 'Rendah' | 'Sedang' | 'Tinggi' | 'Kritis';
+
+export type RFINCRStatus =
+  | 'Terbuka'
+  | 'Ditindaklanjuti'
+  | 'Menunggu Verifikasi MK'
+  | 'Ditutup'
+  | 'Ditolak';
+
+export interface RFINCRTicket {
+  id: string;
+  number: string;
+  type: RFINCRType;
+  title: string;
+  location: string;
+  description: string;
+  priority: RFINCRPriority;
+  status: RFINCRStatus;
+  linkedDocId?: string;
+  linkedDocTitle?: string;
+  linkedWorkItemId?: string;
+  linkedWorkItemName?: string;
+  raisedBy: string;
+  raisedByRole: UserRole;
+  assignedTo: string;
+  dueDate: string;
+  responseText?: string;
+  responseBy?: string;
+  respondedAt?: string;
+  correctiveAction?: string;
+  createdAt: string;
+  updatedAt?: string;
+  closedAt?: string;
+}
+
+
 

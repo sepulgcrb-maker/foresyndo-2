@@ -28,6 +28,7 @@ import { RoleBadge } from '../common/RoleBadge';
 import { isSupabaseConnected } from '../../lib/supabase';
 import { SyncStatusResult } from '../../utils/syncManager';
 import { useOfflineCache } from '../../utils/serviceWorkerRegistration';
+import { HeaderWeatherBadge } from './HeaderWeatherBadge';
 
 interface HeaderProps {
   project: ProjectInfo;
@@ -162,6 +163,9 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right: Actions, Settings, Role Selector & Notifications */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* Live Real-Time Weather Badge */}
+          <HeaderWeatherBadge darkMode={darkMode} />
+
           {/* Settings / Edit Name Button */}
           {onOpenSettingsModal && (
             <button

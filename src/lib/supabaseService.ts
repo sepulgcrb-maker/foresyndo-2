@@ -422,6 +422,9 @@ export interface ProjectSyncPayload {
   stakeholderProfiles?: Record<StakeholderRoleKey, StakeholderRoleProfile>;
   bastInspections?: Record<string, any>;
   bastDocumentData?: Record<string, any>;
+  legalDocuments?: any;
+  hseData?: any;
+  rfiNcrTickets?: any[];
   syncedAt?: string;
   syncedBy?: string;
 }
@@ -3795,6 +3798,9 @@ export async function pullAllDataFromSupabase(
       stakeholderProfiles: snapshotAux.stakeholderProfiles,
       bastInspections: snapshotAux.bastInspections,
       bastDocumentData: snapshotAux.bastDocumentData,
+      legalDocuments: snapshotAux.legalDocuments,
+      hseData: snapshotAux.hseData,
+      rfiNcrTickets: Array.isArray(snapshotAux.rfiNcrTickets) ? snapshotAux.rfiNcrTickets : undefined,
       syncedAt: validSnapshot?.updated_at || new Date().toISOString(),
       syncedBy: validSnapshot?.synced_by || 'Supabase Direct Pull',
     };

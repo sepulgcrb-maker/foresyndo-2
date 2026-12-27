@@ -24,6 +24,10 @@ import {
   QrCode,
   Wallet,
   Building2,
+  FileSignature,
+  AlertCircle,
+  Search,
+  X,
 } from 'lucide-react';
 import { ActiveTab, UserRole } from '../../types';
 
@@ -69,6 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unreadDocCount = 0,
   onOpenQrModal,
 }) => {
+  const [menuSearch, setMenuSearch] = React.useState('');
   const isOwner = currentRole === 'Owner' || currentRole === 'Direktur';
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard Utama', icon: LayoutDashboard },
@@ -84,10 +89,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'materials', label: 'Monitoring Material', icon: Boxes },
     { id: 'workforce', label: 'Tenaga Kerja', icon: Users },
     { id: 'equipment', label: 'Monitoring Alat', icon: Truck },
+    { id: 'contracts', label: 'Kontrak, Hukum & CCO', icon: FileSignature },
+    { id: 'hse', label: 'K3 / SMKK & Izin Kerja', icon: HardHat },
+    { id: 'rfi-ncr', label: 'RFI & NCR (Mutu)', icon: AlertCircle },
     { id: 'documents', label: 'Dokumen & Gambar', icon: Files },
     { id: 'inspection', label: 'Inspeksi & BAST Akhir', icon: ShieldCheck },
     { id: 'reports', label: 'Pusat Laporan (PDF/Excel)', icon: FileSpreadsheet },
   ];
+  const filteredNavItems = React.useMemo(() => {
+    const q = menuSearch.trim().toLowerCase();
+    if (!q) return navItems;
+    return navItems.filter((item) => item.label.toLowerCase().includes(q));
+  }, [menuSearch, hasDeviasiWarning]);
 
   return (
     <nav
@@ -129,8 +142,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
           Menu Utama Proyek
         </div>
 
+        {/* Live Menu Search */}
+        <div className="hidden md:block px-1">
+          <div className="relative">
+            <Search
+              className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${
+                darkMode ? 'text-slate-500' : 'text-sky-600/70'
+              }`}
+            />
+            <input
+              type="text"
+              value={menuSearch}
+              onChange={(e) => setMenuSearch(e.target.value)}
+              placeholder="Cari menu proyek..."
+              className={`w-full pl-8 pr-7 py-1.5 rounded-xl text-[11px] border outline-none transition-colors ${
+                darkMode
+                  ? 'bg-slate-900/70 border-slate-700/80 text-slate-200 placeholder-slate-500 focus:border-sky-500'
+                  : 'bg-white/90 border-sky-200 text-slate-800 placeholder-slate-400 focus:border-sky-500'
+              }`}
+            />
+            {menuSearch && (
+              <button
+                type="button"
+                onClick={() => setMenuSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 cursor-pointer"
+                title="Bersihkan pencarian"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-x-visible">
-          {navItems.map((item) => {
+          {filteredNavItems.length === 0 ? (
+            <p className="hidden md:block px-3 py-4 text-[11px] text-center text-slate-400">
+              Menu tidak ditemukan.
+            </p>
+          ) : (
+            filteredNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             const isRestricted = allowedTabs && !allowedTabs.includes(item.id);
@@ -187,7 +237,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
               </button>
             );
-          })}
+          })
+          )}
         </div>
       </div>
 
