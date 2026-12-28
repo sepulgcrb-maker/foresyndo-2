@@ -69,6 +69,9 @@ interface WorkforceMonitoringProps {
   onAddAllocation?: (a: Omit<WorkerAllocation, 'id'>) => void;
   onUpdateAllocation?: (a: WorkerAllocation) => void;
   onDeleteAllocation?: (id: string) => void;
+  pendingWageSyncCount?: number;
+  pendingWageSyncAmount?: number;
+  onSyncWorkforceWages?: () => void;
 }
 
 export const WorkforceMonitoring: React.FC<WorkforceMonitoringProps> = ({
@@ -84,6 +87,9 @@ export const WorkforceMonitoring: React.FC<WorkforceMonitoringProps> = ({
   onAddAllocation,
   onUpdateAllocation,
   onDeleteAllocation,
+  pendingWageSyncCount = 0,
+  pendingWageSyncAmount = 0,
+  onSyncWorkforceWages,
 }) => {
   // Main Sub-Tab State: 'allocation' | 'heatmap' | 'roster'
   const [activeSubTab, setActiveSubTab] = useState<'roster' | 'allocation' | 'heatmap'>('allocation');
@@ -923,6 +929,31 @@ export const WorkforceMonitoring: React.FC<WorkforceMonitoringProps> = ({
               <Download className="w-4 h-4" />
               <span>Unduh PDF</span>
             </button>
+            {onSyncWorkforceWages && (
+              <button
+                type="button"
+                onClick={onSyncWorkforceWages}
+                disabled={pendingWageSyncCount === 0}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
+                  pendingWageSyncCount > 0
+                    ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-md shadow-amber-500/20 cursor-pointer'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+                }`}
+                title={
+                  pendingWageSyncCount > 0
+                    ? `Catat ${pendingWageSyncCount} upah pekerja (${formatIDR(pendingWageSyncAmount)}) ke Keuangan Proyek & EVM`
+                    : 'Seluruh upah pekerja sudah tercatat di Keuangan Proyek'
+                }
+              >
+                <Wallet className="w-4 h-4" />
+                <span>Sinkron Upah</span>
+                {pendingWageSyncCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-slate-950 text-amber-300">
+                    {pendingWageSyncCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsQRScannerOpen(true)}

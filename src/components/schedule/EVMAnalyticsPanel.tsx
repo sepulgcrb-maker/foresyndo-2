@@ -10,10 +10,32 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { TrendingUp, TrendingDown, Download, Activity, Wallet } from 'lucide-react';
-import { ContractorTransaction, PaymentTerm, ProjectInfo, WorkItem } from '../../types';
+import {
+  TrendingUp,
+  TrendingDown,
+  Download,
+  Activity,
+  Wallet,
+  Users,
+  Truck,
+  ShoppingCart,
+  Layers,
+  RefreshCw,
+  AlertTriangle,
+} from 'lucide-react';
+import {
+  ActiveTab,
+  ContractorTransaction,
+  EquipmentItem,
+  PaymentTerm,
+  ProjectInfo,
+  SupplierPurchaseOrder,
+  WorkItem,
+  WorkerItem,
+} from '../../types';
 import { formatIDR, generateSCurveData } from '../../utils/calculations';
 import { computeEVMMetrics, generateEVMPDF } from '../../utils/operationsPdfExporter';
+import { computeResourceCostSyncSummary, ResourceSyncSource } from '../../utils/resourceCostSync';
 import { showToast } from '../common/AppDialogHost';
 
 interface EVMAnalyticsPanelProps {
@@ -21,6 +43,12 @@ interface EVMAnalyticsPanelProps {
   workItems: WorkItem[];
   contractorTransactions: ContractorTransaction[];
   paymentTerms: PaymentTerm[];
+  workers?: WorkerItem[];
+  equipments?: EquipmentItem[];
+  purchaseOrders?: SupplierPurchaseOrder[];
+  canSyncCosts?: boolean;
+  onSyncResourceCosts?: (source?: ResourceSyncSource) => void;
+  onNavigateTab?: (tab: ActiveTab) => void;
   onAddAuditLog?: (action: string, details: string) => void;
 }
 
@@ -35,12 +63,26 @@ export const EVMAnalyticsPanel: React.FC<EVMAnalyticsPanelProps> = ({
   workItems,
   contractorTransactions,
   paymentTerms,
+  workers = [],
+  equipments = [],
+  purchaseOrders = [],
+  canSyncCosts = false,
+  onSyncResourceCosts,
+  onNavigateTab,
   onAddAuditLog,
 }) => {
   const m = useMemo(
     () => computeEVMMetrics(project, workItems, contractorTransactions, paymentTerms),
     [project, workItems, contractorTransactions, paymentTerms]
   );
+
+  const syncSummary = useMemo(
+    () => computeResourceCostSyncSummary(workers, equipments, purchaseOrders, contractorTransactions),
+    [workers, equipments, purchaseOrders, contractorTransactions]
+  );
+
+  const projectedAC = m.ac + syncSummary.totalPendingAmount;
+  const projectedCPI = projectedAC > 0 ? m.ev / projectedAC : 1;
 
   const chartData = useMemo(() => {
     const curve = generateSCurveData(workItems);
@@ -62,6 +104,48 @@ export const EVMAnalyticsPanel: React.FC<EVMAnalyticsPanelProps> = ({
       };
     });
   }, [workItems, m]);
+
+  const breakdownRows = useMemo(() => {
+    const total = Math.max(1, syncSummary.breakdown.totalOutflow);
+    return [
+      {
+        label: 'Material & PO Supplier',
+        amount: syncSummary.breakdown.materialAndPO,
+        pct: Math.round((syncSummary.breakdown.materialAndPO / total) * 100),
+        pending: syncSummary.po.pendingAmount,
+        color: 'bg-sky-500',
+        icon: ShoppingCart,
+        tab: 'suppliers' as ActiveTab,
+      },
+      {
+        label: 'Upah Tenaga Kerja & Mandor',
+        amount: syncSummary.breakdown.labor,
+        pct: Math.round((syncSummary.breakdown.labor / total) * 100),
+        pending: syncSummary.workforce.pendingAmount,
+        color: 'bg-orange-500',
+        icon: Users,
+        tab: 'workforce' as ActiveTab,
+      },
+      {
+        label: 'Sewa Alat Berat & BBM',
+        amount: syncSummary.breakdown.equipment,
+        pct: Math.round((syncSummary.breakdown.equipment / total) * 100),
+        pending: syncSummary.equipment.pendingAmount,
+        color: 'bg-amber-500',
+        icon: Truck,
+        tab: 'equipment' as ActiveTab,
+      },
+      {
+        label: 'Operasional, K3 & Lainnya',
+        amount: syncSummary.breakdown.overheadAndOther,
+        pct: Math.round((syncSummary.breakdown.overheadAndOther / total) * 100),
+        pending: 0,
+        color: 'bg-indigo-500',
+        icon: Layers,
+        tab: 'contractor-finance' as ActiveTab,
+      },
+    ];
+  }, [syncSummary]);
 
   const healthText = useMemo(() => {
     if (m.spi >= 1 && m.cpi >= 1) {
@@ -120,14 +204,65 @@ export const EVMAnalyticsPanel: React.FC<EVMAnalyticsPanelProps> = ({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleExport}
-          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-        >
-          <Download className="w-3.5 h-3.5" /> Ekspor PDF EVM
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canSyncCosts && onSyncResourceCosts && syncSummary.totalPendingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onSyncResourceCosts()}
+              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Sinkron {syncSummary.totalPendingCount} Biaya
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleExport}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> Ekspor PDF EVM
+          </button>
+        </div>
       </div>
+
+      {/* Pending Resource Cost Sync Alert */}
+      {(syncSummary.totalPendingCount > 0 || syncSummary.po.unpaidCount > 0) && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-amber-800 dark:text-amber-300">
+                Terdeteksi biaya sumber daya belum masuk ke AC EVM
+              </p>
+              <p className="text-[11px] text-amber-700/90 dark:text-amber-200/80 mt-0.5">
+                {syncSummary.totalPendingCount > 0 && (
+                  <>
+                    <strong>{syncSummary.totalPendingCount} item</strong> siap disinkronkan senilai{' '}
+                    <strong className="font-mono">{formatIDR(syncSummary.totalPendingAmount)}</strong> (proyeksi AC:{' '}
+                    <strong className="font-mono">{formatIDR(projectedAC)}</strong>, proyeksi CPI:{' '}
+                    <strong>{projectedCPI.toFixed(2)}</strong>).{' '}
+                  </>
+                )}
+                {syncSummary.po.unpaidCount > 0 && (
+                  <>
+                    Terdapat <strong>{syncSummary.po.unpaidCount} PO belum lunas</strong> senilai{' '}
+                    <strong className="font-mono">{formatIDR(syncSummary.po.unpaidTotal)}</strong>.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('contractor-finance')}
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-bold text-[11px] cursor-pointer shrink-0 hover:bg-amber-50 dark:hover:bg-slate-800"
+            >
+              Tinjau Keuangan →
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -154,6 +289,49 @@ export const EVMAnalyticsPanel: React.FC<EVMAnalyticsPanelProps> = ({
           <span className="text-[10px] text-slate-500">
             {m.acSource === 'transactions' ? 'Arus kas pengeluaran' : 'Akumulasi termin dibayar'}
           </span>
+        </div>
+      </div>
+
+      {/* Resource Cost Breakdown Strip */}
+      <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-wide">
+            Komposisi Biaya Aktual (AC) dari Sumber Daya Proyek
+          </h4>
+          <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">
+            Total Kas Keluar: {formatIDR(syncSummary.breakdown.totalOutflow)}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {breakdownRows.map((row) => {
+            const Icon = row.icon;
+            return (
+              <button
+                key={row.label}
+                type="button"
+                onClick={() => onNavigateTab?.(row.tab)}
+                className="text-left p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-sky-400 dark:hover:border-sky-500 transition-colors cursor-pointer space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1 truncate">
+                    <Icon className="w-3.5 h-3.5 shrink-0" /> {row.label}
+                  </span>
+                  <span className="text-[10px] font-black text-slate-400">{row.pct}%</span>
+                </div>
+                <p className="text-xs font-black text-slate-900 dark:text-white font-mono">
+                  {formatIDR(row.amount)}
+                </p>
+                <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className={`h-full rounded-full ${row.color}`} style={{ width: `${Math.min(100, row.pct)}%` }} />
+                </div>
+                {row.pending > 0 && (
+                  <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                    +{formatIDR(row.pending)} belum tercatat
+                  </p>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 

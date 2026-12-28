@@ -22,6 +22,7 @@ import {
   QrCode,
   WifiOff,
   BookOpen,
+  ClipboardCheck,
 } from 'lucide-react';
 import { ProjectInfo, UserRole, NotificationItem } from '../../types';
 import { RoleBadge } from '../common/RoleBadge';
@@ -51,6 +52,8 @@ interface HeaderProps {
   onOpenQrModal?: () => void;
   onOpenQrVerifier?: () => void;
   onOpenRksModal?: () => void;
+  approvalInboxCount?: number;
+  onOpenApprovalInbox?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -74,6 +77,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenQrModal,
   onOpenQrVerifier,
   onOpenRksModal,
+  approvalInboxCount = 0,
+  onOpenApprovalInbox,
 }) => {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const unreadDocNotifications = notifications.filter(
@@ -507,6 +512,31 @@ export const Header: React.FC<HeaderProps> = ({
               <RoleBadge role={currentRole} showIcon={false} />
               <span className="truncate max-w-[120px] sm:max-w-[180px]">{activeUserName}</span>
             </div>
+          )}
+
+          {/* Cross-Module Approval Inbox Trigger */}
+          {onOpenApprovalInbox && (
+            <button
+              type="button"
+              onClick={onOpenApprovalInbox}
+              className={`relative p-2 rounded-xl transition-all border cursor-pointer ${
+                approvalInboxCount > 0
+                  ? darkMode
+                    ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 shadow-xs'
+                  : darkMode
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                  : 'bg-white hover:bg-sky-50 text-slate-700 border-sky-200 shadow-xs'
+              }`}
+              title={`Antrean Persetujuan Lintas Modul (${approvalInboxCount} item menunggu)`}
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              {approvalInboxCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black flex items-center justify-center shadow-sm">
+                  {approvalInboxCount}
+                </span>
+              )}
+            </button>
           )}
 
           {/* Notifications Trigger with Animated Dynamic Badge */}

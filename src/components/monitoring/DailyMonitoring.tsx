@@ -1,5 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { DailyLog, UserRole, WeatherCondition, RolePermissions, ProjectInfo } from '../../types';
+import {
+  DailyLog,
+  UserRole,
+  WeatherCondition,
+  RolePermissions,
+  ProjectInfo,
+  HSEDataBundle,
+  HSEInspectionItem,
+  HSEInspectionType,
+  HSESeverity,
+} from '../../types';
 import {
   ClipboardList,
   Plus,
@@ -22,6 +32,8 @@ import {
   Download,
   Pencil,
   HardDrive,
+  HardHat,
+  X,
 } from 'lucide-react';
 import { ProgressCameraModal } from './ProgressCameraModal';
 import { PhotoPreviewModal } from './PhotoPreviewModal';
@@ -46,6 +58,9 @@ interface DailyMonitoringProps {
   onAddDailyLog: (log: Omit<DailyLog, 'id'>) => void;
   onUpdateDailyLog?: (log: DailyLog) => void;
   onDeleteDailyLog?: (id: string) => void;
+  hseData?: HSEDataBundle;
+  onQuickAddHSE?: (item: Omit<HSEInspectionItem, 'id'>) => void;
+  onOpenHSETab?: () => void;
 }
 
 export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
@@ -57,8 +72,20 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
   onAddDailyLog,
   onUpdateDailyLog,
   onDeleteDailyLog,
+  hseData,
+  onQuickAddHSE,
+  onOpenHSETab,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isQuickK3Open, setIsQuickK3Open] = useState(false);
+  const [k3Type, setK3Type] = useState<HSEInspectionType>('Inspeksi APD');
+  const [k3Title, setK3Title] = useState('');
+  const [k3Location, setK3Location] = useState('Area Kerja Utama');
+  const [k3Apd, setK3Apd] = useState('95');
+  const [k3Severity, setK3Severity] = useState<HSESeverity>('Rendah');
+  const [k3Desc, setK3Desc] = useState('');
+  const todayStr = new Date().toISOString().split('T')[0];
+  const todayK3Count = (hseData?.inspections || []).filter((i) => i.date === todayStr).length;
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
   const [isFetchingWeather, setIsFetchingWeather] = useState(false);
   const [weatherInfo, setWeatherInfo] = useState<{
@@ -434,6 +461,18 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
               >
                 <Plus className="w-4 h-4" /> Input Laporan Harian
               </button>
+
+              {onQuickAddHSE && (
+                <button
+                  type="button"
+                  onClick={() => setIsQuickK3Open(true)}
+                  className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-700 dark:text-amber-300 hover:text-slate-950 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-1.5 transition-all shrink-0 cursor-pointer"
+                  title="Catat cepat inspeksi APD, toolbox meeting, atau near-miss ke modul K3 / SMKK"
+                >
+                  <HardHat className="w-4 h-4" />
+                  <span>Log K3 Harian{todayK3Count > 0 ? ` (${todayK3Count})` : ''}</span>
+                </button>
+              )}
             </>
           )}
         </div>
@@ -887,6 +926,120 @@ export const DailyMonitoring: React.FC<DailyMonitoringProps> = ({
         author={previewPhoto?.author}
         notes={previewPhoto?.notes}
       />
+
+      {/* Quick K3 / APD Modal */}
+      {isQuickK3Open && onQuickAddHSE && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <HardHat className="w-4 h-4 text-amber-500" />
+                <h3 className="font-black text-sm text-slate-900 dark:text-white">Catat Cepat K3 / APD Hari Ini</h3>
+              </div>
+              <button type="button" onClick={() => setIsQuickK3Open(false)} className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Jenis Aktivitas</label>
+                  <select value={k3Type} onChange={(e) => setK3Type(e.target.value as HSEInspectionType)} className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                    <option value="Inspeksi APD">Inspeksi APD</option>
+                    <option value="Toolbox Meeting">Toolbox Meeting</option>
+                    <option value="Inspeksi Area">Inspeksi Area</option>
+                    <option value="Near Miss">Near Miss</option>
+                    <option value="Insiden Kerja">Insiden Kerja</option>
+                  </select>
+                </div>
+                {k3Type === 'Inspeksi APD' ? (
+                  <div>
+                    <label className="block font-semibold mb-1">Kepatuhan APD (%)</label>
+                    <input type="number" min={0} max={100} value={k3Apd} onChange={(e) => setK3Apd(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-semibold mb-1">Tingkat Risiko</label>
+                    <select value={k3Severity} onChange={(e) => setK3Severity(e.target.value as HSESeverity)} className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <option value="Rendah">Rendah</option>
+                      <option value="Sedang">Sedang</option>
+                      <option value="Tinggi">Tinggi</option>
+                      <option value="Kritis">Kritis</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Judul / Ringkasan K3</label>
+                <input
+                  type="text"
+                  value={k3Title}
+                  onChange={(e) => setK3Title(e.target.value)}
+                  placeholder="Contoh: Pengecekan helm & rompi tim struktur pagi"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Lokasi Kerja</label>
+                <input type="text" value={k3Location} onChange={(e) => setK3Location(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Catatan Singkat</label>
+                <textarea rows={2} value={k3Desc} onChange={(e) => setK3Desc(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+              </div>
+            </div>
+            <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              {onOpenHSETab ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickK3Open(false);
+                    onOpenHSETab();
+                  }}
+                  className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                >
+                  Buka Modul K3 →
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setIsQuickK3Open(false)} className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold cursor-pointer">
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!k3Title.trim()) {
+                      showToast('Ringkasan temuan K3 wajib diisi.', 'warning');
+                      return;
+                    }
+                    onQuickAddHSE({
+                      date: todayStr,
+                      type: k3Type,
+                      title: k3Title.trim(),
+                      location: k3Location.trim() || 'Area Kerja Utama',
+                      description: k3Desc.trim() || `Dicatat cepat dari Monitoring Harian (${todayStr}).`,
+                      apdCompliancePercent: k3Type === 'Inspeksi APD' ? Math.min(100, Math.max(0, Number(k3Apd) || 0)) : undefined,
+                      severity: k3Severity,
+                      status: k3Type === 'Insiden Kerja' || k3Type === 'Near Miss' ? 'Terbuka' : 'Selesai',
+                      inspector: defaultCreator,
+                      updatedAt: new Date().toISOString(),
+                    });
+                    setK3Title('');
+                    setK3Desc('');
+                    setIsQuickK3Open(false);
+                    showToast('Log K3 harian berhasil dicatat & disinkronkan.', 'success');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold cursor-pointer"
+                >
+                  Simpan Log K3
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

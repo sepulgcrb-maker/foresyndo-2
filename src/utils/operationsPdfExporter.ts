@@ -3,8 +3,10 @@ import autoTable from 'jspdf-autotable';
 import {
   ContractorTransaction,
   HSEDataBundle,
+  LegalDocumentsBundle,
   PaymentTerm,
   ProjectInfo,
+  PTWPermitItem,
   RFINCRTicket,
   WorkItem,
 } from '../types';
@@ -15,6 +17,7 @@ import {
   formatIDR,
   generateSCurveData,
 } from './calculations';
+import { computeResourceCostBreakdown } from './resourceCostSync';
 
 const NAVY: [number, number, number] = [15, 23, 42];
 const SLATE: [number, number, number] = [51, 65, 85];
@@ -322,6 +325,7 @@ export function computeEVMMetrics(
 
   const acSource: 'transactions' | 'termin' = expenseSum > 0 ? 'transactions' : 'termin';
   const ac = expenseSum > 0 ? expenseSum : paidTerminSum;
+  const acBreakdown = computeResourceCostBreakdown(contractorTransactions || []);
 
   const sv = ev - pv;
   const cv = ev - ac;
@@ -331,7 +335,7 @@ export function computeEVMMetrics(
   const etc = Math.max(0, eac - ac);
   const vac = bac - eac;
 
-  return { bac, targetPct, realizedPct, pv, ev, ac, acSource, sv, cv, spi, cpi, eac, etc, vac };
+  return { bac, targetPct, realizedPct, pv, ev, ac, acSource, acBreakdown, sv, cv, spi, cpi, eac, etc, vac };
 }
 
 /**
@@ -369,6 +373,31 @@ export function generateEVMPDF(
 
   const series = generateSCurveData(workItems);
   const lastRealIdx = series.reduce((acc, s, idx) => (s.realizedCumulativePercent !== undefined ? idx : acc), 0);
+
+  if (m.acSource === 'transactions') {
+    const tot = Math.max(1, m.acBreakdown.totalOutflow);
+    autoTable(doc, {
+      startY: y,
+      margin: { left: MARGIN_X, right: MARGIN_X },
+      theme: 'grid',
+      styles: { fontSize: 7.4, cellPadding: 2.2, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+      headStyles: { fillColor: [15, 118, 110], textColor: WHITE, fontStyle: 'bold' },
+      head: [['Komponen Biaya Aktual (AC)', 'Nilai Tercatat (Rp)', 'Porsi (%)']],
+      body: [
+        ['Material & PO Supplier', formatIDR(m.acBreakdown.materialAndPO), `${((m.acBreakdown.materialAndPO / tot) * 100).toFixed(1)}%`],
+        ['Upah Tenaga Kerja & Mandor', formatIDR(m.acBreakdown.labor), `${((m.acBreakdown.labor / tot) * 100).toFixed(1)}%`],
+        ['Sewa Alat Berat & BBM', formatIDR(m.acBreakdown.equipment), `${((m.acBreakdown.equipment / tot) * 100).toFixed(1)}%`],
+        ['Operasional, K3 & Lainnya', formatIDR(m.acBreakdown.overheadAndOther), `${((m.acBreakdown.overheadAndOther / tot) * 100).toFixed(1)}%`],
+      ],
+      columnStyles: {
+        1: { halign: 'right', fontStyle: 'bold' },
+        2: { halign: 'right' },
+      },
+    });
+    y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY
+      ? ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable!.finalY + 6)
+      : y + 28;
+  }
 
   autoTable(doc, {
     startY: y,
@@ -412,3 +441,614 @@ export function generateEVMPDF(
   applyFooters(doc, `Laporan Analisis EVM — ${project.name}`);
   doc.save(`Laporan_EVM_Kurva_S_Biaya_${safeSlug(project.name)}.pdf`);
 }
+
+export interface ExecutiveBoardPackOptions {
+  includeEVM?: boolean;
+  includeTermin?: boolean;
+  includeK3?: boolean;
+  includeRfiNcr?: boolean;
+  activeTicketsOnly?: boolean;
+  executiveNotes?: string;
+}
+
+/**
+ * Ekspor PDF Ringkasan Eksekutif Gabungan (Board Pack PDF)
+ * Menggabungkan Progres Fisik, EVM & Komposisi Biaya, Termin, Addendum/CCO, K3/PTW, dan RFI/NCR.
+ */
+export function generateExecutiveBoardPackPDF(
+  project: ProjectInfo,
+  workItems: WorkItem[],
+  paymentTerms: PaymentTerm[],
+  contractorTransactions: ContractorTransaction[] = [],
+  legalDocuments?: LegalDocumentsBundle,
+  hseData?: HSEDataBundle,
+  rfiNcrTickets: RFINCRTicket[] = [],
+  options: ExecutiveBoardPackOptions = {}
+) {
+  const {
+    includeEVM = true,
+    includeTermin = true,
+    includeK3 = true,
+    includeRfiNcr = true,
+    activeTicketsOnly = true,
+    executiveNotes,
+  } = options;
+
+  const doc = new jsPDF('p', 'mm', 'a4');
+  let y = drawHeaderBand(
+    doc,
+    SKY,
+    'Executive Board Pack',
+    'RINGKASAN EKSEKUTIF GABUNGAN PROYEK',
+    project
+  );
+
+  const m = computeEVMMetrics(project, workItems, contractorTransactions, paymentTerms);
+  const deviasi = Number((m.realizedPct - m.targetPct).toFixed(2));
+  const addendums = legalDocuments?.addendums || [];
+  const approvedAddendums = addendums.filter((a) => a.status === 'Disetujui Owner');
+  const addValDelta = approvedAddendums.reduce((s, a) => s + (a.valueDelta || 0), 0);
+  const addTimeDelta = approvedAddendums.reduce((s, a) => s + (a.timeDeltaDays || 0), 0);
+
+  const inspections = hseData?.inspections || [];
+  const permits = hseData?.permits || [];
+  const apdEntries = inspections.filter((i) => typeof i.apdCompliancePercent === 'number');
+  const avgApd = apdEntries.length
+    ? Math.round(apdEntries.reduce((s, i) => s + (i.apdCompliancePercent || 0), 0) / apdEntries.length)
+    : 100;
+  const baseDate = hseData?.lastIncidentDate || project.startDate || new Date().toISOString().split('T')[0];
+  const zeroAccidentDays = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(`${baseDate}T00:00:00`).getTime()) / 86400000)
+  );
+  const openIncidents = inspections.filter(
+    (i) => (i.type === 'Insiden Kerja' || i.type === 'Near Miss') && i.status !== 'Selesai'
+  ).length;
+  const pendingPtw = permits.filter((p) => p.status === 'Draft' || p.status === 'Diajukan').length;
+  const activePtw = permits.filter((p) => p.status === 'Aktif' || p.status === 'Disetujui MK').length;
+
+  const openRfi = rfiNcrTickets.filter((t) => t.type === 'RFI' && t.status !== 'Ditutup' && t.status !== 'Ditolak').length;
+  const openNcr = rfiNcrTickets.filter((t) => t.type === 'NCR' && t.status !== 'Ditutup' && t.status !== 'Ditolak').length;
+  const paidTerminTotal = paymentTerms
+    .filter((t) => t.status === 'Dibayar')
+    .reduce((s, t) => s + (t.netPayableValue || t.grossValue || 0), 0);
+
+  // Executive KPI Row
+  const kpiCards = [
+    {
+      label: 'Progres Fisik',
+      value: `${m.realizedPct.toFixed(1)}%`,
+      sub: `Target ${m.targetPct.toFixed(1)}% (${deviasi >= 0 ? '+' : ''}${deviasi}%)`,
+      color: deviasi >= 0 ? EMERALD : ROSE,
+    },
+  ];
+  if (includeEVM) {
+    kpiCards.push({
+      label: 'SPI / CPI (EVM)',
+      value: `${m.spi.toFixed(2)} / ${m.cpi.toFixed(2)}`,
+      sub: m.spi >= 1 && m.cpi >= 1 ? 'Sehat & Efisien' : 'Perlu Evaluasi',
+      color: m.spi >= 1 && m.cpi >= 1 ? EMERALD : AMBER,
+    });
+  }
+  if (includeK3) {
+    kpiCards.push({
+      label: 'Zero Accident',
+      value: `${zeroAccidentDays} Hari`,
+      sub: `APD ${avgApd}% • PTW Aktif ${activePtw}`,
+      color: EMERALD,
+    });
+  }
+  if (includeRfiNcr) {
+    kpiCards.push({
+      label: 'RFI / NCR Terbuka',
+      value: `${openRfi} / ${openNcr}`,
+      sub: `Total tiket: ${rfiNcrTickets.length}`,
+      color: openNcr > 0 ? ROSE : SKY,
+    });
+  }
+  y = drawKPIRow(doc, y, kpiCards);
+
+  if (executiveNotes && executiveNotes.trim()) {
+    const contentW = doc.internal.pageSize.getWidth() - MARGIN_X * 2;
+    doc.setFillColor(241, 245, 249);
+    doc.roundedRect(MARGIN_X, y, contentW, 13, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...NAVY);
+    doc.text('Catatan Pengantar Eksekutif:', MARGIN_X + 3, y + 4.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...SLATE);
+    const wrapped = doc.splitTextToSize(executiveNotes.trim(), contentW - 6).slice(0, 2);
+    doc.text(wrapped, MARGIN_X + 3, y + 8.5);
+    y += 17;
+  }
+
+  let sectionNo = 1;
+  const ensureSpace = (minRemaining = 36) => {
+    if (y > 297 - minRemaining) {
+      doc.addPage();
+      y = 20;
+    }
+  };
+
+  // Section: EVM & Addendum
+  if (includeEVM) {
+    ensureSpace(55);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(`${sectionNo++}. KINERJA KEUANGAN, EVM & ADDENDUM KONTRAK`, MARGIN_X, y);
+    y += 3;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: MARGIN_X, right: MARGIN_X },
+      theme: 'grid',
+      styles: { fontSize: 7.5, cellPadding: 2.2, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+      headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: BG_LIGHT },
+      head: [['Indikator', 'Nilai / Metrik', 'Keterangan']],
+      body: [
+        ['Nilai Kontrak (BAC)', formatIDR(m.bac), `Periode: ${fmtDateID(project.startDate)} s/d ${fmtDateID(project.targetEndDate)}`],
+        ['Planned Value (PV)', formatIDR(m.pv), `Bobot rencana ${m.targetPct.toFixed(2)}%`],
+        ['Earned Value (EV)', formatIDR(m.ev), `Bobot realisasi ${m.realizedPct.toFixed(2)}%`],
+        ['Actual Cost (AC)', formatIDR(m.ac), m.acSource === 'transactions' ? 'Dari arus kas pengeluaran proyek' : 'Dari akumulasi termin dibayar'],
+        ['SPI / CPI', `${m.spi.toFixed(2)}  /  ${m.cpi.toFixed(2)}`, `SV: ${m.sv >= 0 ? '+' : '-'}${formatIDR(Math.abs(m.sv))} | CV: ${m.cv >= 0 ? '+' : '-'}${formatIDR(Math.abs(m.cv))}`],
+        ['EAC / VAC', `${formatIDR(m.eac)}  (${m.vac >= 0 ? '+' : '-'}${formatIDR(Math.abs(m.vac))})`, m.vac >= 0 ? 'Proyeksi surplus anggaran' : 'Proyeksi defisit anggaran'],
+        ['Termin Dibayar', formatIDR(paidTerminTotal), `${paymentTerms.filter((t) => t.status === 'Dibayar').length} dari ${paymentTerms.length} tahap termin`],
+        ['Addendum & CCO', `${approvedAddendums.length} Disetujui / ${addendums.length} Total`, `Nilai: ${addValDelta >= 0 ? '+' : '-'}${formatIDR(Math.abs(addValDelta))} | EOT: ${addTimeDelta >= 0 ? '+' : ''}${addTimeDelta} hari`],
+      ],
+      columnStyles: { 0: { cellWidth: 44, fontStyle: 'bold', textColor: NAVY }, 1: { cellWidth: 62, fontStyle: 'bold' } },
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    y = ((doc as any).lastAutoTable?.finalY || y + 36) + 5;
+
+    if (m.acSource === 'transactions') {
+      ensureSpace(38);
+      const tot = Math.max(1, m.acBreakdown.totalOutflow);
+      autoTable(doc, {
+        startY: y,
+        margin: { left: MARGIN_X, right: MARGIN_X },
+        theme: 'grid',
+        styles: { fontSize: 7.2, cellPadding: 2, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+        headStyles: { fillColor: [15, 118, 110], textColor: WHITE, fontStyle: 'bold' },
+        head: [['Komposisi Biaya Aktual (AC) per Sumber Daya', 'Nominal (Rp)', 'Porsi (%)']],
+        body: [
+          ['Material & PO Supplier', formatIDR(m.acBreakdown.materialAndPO), `${((m.acBreakdown.materialAndPO / tot) * 100).toFixed(1)}%`],
+          ['Upah Tenaga Kerja & Mandor', formatIDR(m.acBreakdown.labor), `${((m.acBreakdown.labor / tot) * 100).toFixed(1)}%`],
+          ['Sewa Alat Berat & BBM', formatIDR(m.acBreakdown.equipment), `${((m.acBreakdown.equipment / tot) * 100).toFixed(1)}%`],
+          ['Operasional, K3 & Lainnya', formatIDR(m.acBreakdown.overheadAndOther), `${((m.acBreakdown.overheadAndOther / tot) * 100).toFixed(1)}%`],
+        ],
+        columnStyles: { 1: { halign: 'right', fontStyle: 'bold' }, 2: { halign: 'right', cellWidth: 22 } },
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      y = ((doc as any).lastAutoTable?.finalY || y + 26) + 7;
+    } else {
+      y += 2;
+    }
+  }
+
+  // Section: Status Termin
+  if (includeTermin) {
+    ensureSpace(40);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(`${sectionNo++}. RINGKASAN PEMBAYARAN TERMIN`, MARGIN_X, y);
+    y += 3;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: MARGIN_X, right: MARGIN_X },
+      theme: 'grid',
+      styles: { fontSize: 7.3, cellPadding: 2.1, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+      headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: BG_LIGHT },
+      head: [['Tahap', 'Target Progres', 'Bobot', 'Nilai Netto', 'Status']],
+      body: paymentTerms.map((t) => [
+        t.title,
+        `${t.targetProgressPercent}%`,
+        `${t.termValuePercent}%`,
+        formatIDR(t.netPayableValue || t.grossValue),
+        t.status,
+      ]),
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    y = ((doc as any).lastAutoTable?.finalY || y + 26) + 7;
+  }
+
+  // Section: K3 & PTW
+  if (includeK3) {
+    ensureSpace(45);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(`${sectionNo++}. RINGKASAN K3 / SMKK & IZIN KERJA (PTW)`, MARGIN_X, y);
+    y += 3;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: MARGIN_X, right: MARGIN_X },
+      theme: 'grid',
+      styles: { fontSize: 7.3, cellPadding: 2.1, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+      headStyles: { fillColor: AMBER, textColor: NAVY, fontStyle: 'bold' },
+      head: [['Zero Accident', 'Kepatuhan APD', 'PTW Aktif', 'PTW Pending', 'Insiden Terbuka']],
+      body: [[`${zeroAccidentDays} Hari`, `${avgApd}%`, String(activePtw), String(pendingPtw), String(openIncidents)]],
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    y = ((doc as any).lastAutoTable?.finalY || y + 16) + 4;
+
+    const recentInspections = inspections.slice(0, 6);
+    if (recentInspections.length > 0) {
+      ensureSpace(32);
+      autoTable(doc, {
+        startY: y,
+        margin: { left: MARGIN_X, right: MARGIN_X },
+        theme: 'grid',
+        styles: { fontSize: 7.0, cellPadding: 1.9, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+        headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: BG_LIGHT },
+        head: [['Tanggal', 'Jenis Log K3', 'Uraian', 'APD', 'Status']],
+        body: recentInspections.map((i) => [
+          fmtDateID(i.date),
+          i.type,
+          i.title,
+          typeof i.apdCompliancePercent === 'number' ? `${i.apdCompliancePercent}%` : '-',
+          i.status,
+        ]),
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      y = ((doc as any).lastAutoTable?.finalY || y + 20) + 4;
+    }
+
+    const featuredPermits = permits.filter((p) => p.status !== 'Ditutup' && p.status !== 'Ditolak').slice(0, 6);
+    if (featuredPermits.length > 0) {
+      ensureSpace(32);
+      autoTable(doc, {
+        startY: y,
+        margin: { left: MARGIN_X, right: MARGIN_X },
+        theme: 'grid',
+        styles: { fontSize: 7.0, cellPadding: 1.9, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+        headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: BG_LIGHT },
+        head: [['No. PTW', 'Pekerjaan & Lokasi', 'Periode', 'Status']],
+        body: featuredPermits.map((p) => [
+          p.number,
+          `${p.workType} — ${p.location}`,
+          `${fmtDateID(p.startDate)} s/d ${fmtDateID(p.endDate)}`,
+          p.status,
+        ]),
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      y = ((doc as any).lastAutoTable?.finalY || y + 20) + 7;
+    } else {
+      y += 3;
+    }
+  }
+
+  // Section: RFI & NCR
+  if (includeRfiNcr) {
+    ensureSpace(40);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(
+      `${sectionNo++}. DAFTAR RFI & NCR ${activeTicketsOnly ? 'AKTIF (PRIORITAS TINDAK LANJUT)' : 'LENGKAP'}`,
+      MARGIN_X,
+      y
+    );
+    y += 3;
+
+    const filteredTickets = activeTicketsOnly
+      ? rfiNcrTickets.filter((t) => t.status !== 'Ditutup' && t.status !== 'Ditolak')
+      : rfiNcrTickets;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: MARGIN_X, right: MARGIN_X },
+      theme: 'grid',
+      styles: { fontSize: 7.1, cellPadding: 2, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+      headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: BG_LIGHT },
+      head: [['Nomor', 'Jenis', 'Judul', 'Prioritas', 'Target', 'Status']],
+      body: filteredTickets.length
+        ? filteredTickets.slice(0, 20).map((t) => [t.number, t.type, t.title, t.priority, fmtDateID(t.dueDate), t.status])
+        : [['-', '-', 'Tidak ada tiket RFI atau NCR yang sesuai filter.', '-', '-', 'Bersih']],
+    });
+  }
+
+  applyFooters(doc, `Executive Board Pack — ${project.name}  |  Kontraktor: ${project.contractor}`);
+  doc.save(`Executive_Board_Pack_${safeSlug(project.name)}.pdf`);
+}
+
+function drawPTWPermitPage(
+  doc: jsPDF,
+  project: ProjectInfo,
+  permit: PTWPermitItem
+) {
+  let y = drawHeaderBand(
+    doc,
+    AMBER,
+    `Surat Izin Kerja (PTW) — ${permit.status}`,
+    `PERMIT TO WORK: ${permit.number}`,
+    project
+  );
+
+  const pageW = doc.internal.pageSize.getWidth();
+  const contentW = pageW - MARGIN_X * 2;
+
+  // Identity & Validity Table
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN_X, right: MARGIN_X },
+    theme: 'grid',
+    styles: { fontSize: 7.7, cellPadding: 2.5, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+    headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+    head: [['Atribut Izin Kerja', 'Detail Resmi']],
+    body: [
+      ['Nomor PTW', permit.number],
+      ['Jenis Pekerjaan Berisiko', permit.workType],
+      ['Lokasi / Area Kerja', permit.location || '-'],
+      ['Uraian Pekerjaan', permit.description || '-'],
+      [
+        'Masa Berlaku',
+        `${fmtDateID(permit.startDate)} s/d ${fmtDateID(permit.endDate)} (${permit.startTime || '08:00'} - ${permit.endTime || '17:00'} WIB)`,
+      ],
+      ['Jumlah Pekerja Terlibat', `${permit.workersCount || 0} orang`],
+      ['Pemohon / Penanggung Jawab', permit.requestedBy || '-'],
+      ['Status Persetujuan', permit.status],
+    ],
+    columnStyles: {
+      0: { cellWidth: 52, fontStyle: 'bold', textColor: NAVY, fillColor: BG_LIGHT },
+      1: { cellWidth: 'auto' },
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  y = ((doc as any).lastAutoTable?.finalY || y + 58) + 6;
+
+  // Hazards & Controls
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(...NAVY);
+  doc.text('1. IDENTIFIKASI BAHAYA & PENGENDALIAN RISIKO (HIRADC)', MARGIN_X, y);
+  y += 2.5;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN_X, right: MARGIN_X },
+    theme: 'grid',
+    styles: { fontSize: 7.5, cellPadding: 2.6, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+    headStyles: { fillColor: AMBER, textColor: NAVY, fontStyle: 'bold' },
+    head: [['Potensi Bahaya / Risiko Kerja', 'Tindakan Pengendalian & Mitigasi K3']],
+    body: [[permit.hazards || '-', permit.controls || '-']],
+    columnStyles: {
+      0: { cellWidth: contentW / 2 },
+      1: { cellWidth: contentW / 2 },
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  y = ((doc as any).lastAutoTable?.finalY || y + 26) + 6;
+
+  // Safety Checklist
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(...NAVY);
+  doc.text('2. CHECKLIST VERIFIKASI KESELAMATAN SEBELUM BEKERJA', MARGIN_X, y);
+  y += 2.5;
+
+  const checklistRows =
+    permit.checklist && permit.checklist.length > 0
+      ? permit.checklist.map((item, idx) => [
+          String(idx + 1),
+          item.label,
+          item.checked ? 'YA / AMAN' : 'BELUM',
+        ])
+      : [['1', 'Verifikasi APD lengkap, kondisi area aman, dan briefing K3 selesai.', '_____']];
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN_X, right: MARGIN_X },
+    theme: 'grid',
+    styles: { fontSize: 7.4, cellPadding: 2.2, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+    headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: BG_LIGHT },
+    head: [['No.', 'Poin Pemeriksaan Keselamatan (SMKK)', 'Verifikasi']],
+    body: checklistRows,
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 'auto' },
+      2: { cellWidth: 28, halign: 'center', fontStyle: 'bold' },
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  y = ((doc as any).lastAutoTable?.finalY || y + 36) + 9;
+
+  if (y > 235) {
+    doc.addPage();
+    y = 24;
+  }
+
+  // Tripartite Signature Block
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(...NAVY);
+  doc.text('3. PENGESAHAN & TANDA TANGAN TRIPARTIT', MARGIN_X, y);
+  y += 4;
+
+  const sigCols = [
+    {
+      role: 'Diajukan Oleh (Kontraktor)',
+      entry: permit.contractorSignature,
+      fallback: project.contractor,
+    },
+    {
+      role: 'Diverifikasi Oleh (Konsultan MK)',
+      entry: permit.mkSignature,
+      fallback: project.consultantMK,
+    },
+    {
+      role: 'Diketahui Oleh (Owner / Direktur)',
+      entry: permit.ownerSignature,
+      fallback: project.director,
+    },
+  ];
+  const colW = (contentW - 8) / 3;
+
+  sigCols.forEach((col, i) => {
+    const x = MARGIN_X + i * (colW + 4);
+    doc.setDrawColor(...BORDER);
+    doc.setFillColor(...BG_LIGHT);
+    doc.roundedRect(x, y, colW, 38, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.9);
+    doc.setTextColor(...NAVY);
+    doc.text(col.role, x + colW / 2, y + 5.5, { align: 'center' });
+
+    if (col.entry?.signed) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...EMERALD);
+      doc.text('TERTANDATANGANI DIGITAL', x + colW / 2, y + 18, { align: 'center' });
+      if (col.entry.signedAt) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.2);
+        doc.setTextColor(...MUTED);
+        doc.text(fmtDateID(col.entry.signedAt.split('T')[0]), x + colW / 2, y + 22, { align: 'center' });
+      }
+    } else {
+      doc.setDrawColor(148, 163, 184);
+      doc.line(x + 8, y + 23, x + colW - 8, y + 23);
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.3);
+    doc.setTextColor(...NAVY);
+    doc.text(col.entry?.name || col.fallback || '-', x + colW / 2, y + 30.5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...MUTED);
+    doc.text(col.entry?.position || 'Penanggung Jawab', x + colW / 2, y + 34.5, { align: 'center' });
+  });
+}
+
+/**
+ * Ekspor PDF Resmi Surat Izin Kerja (PTW)
+ * - Jika dipilih 1 PTW: 1 dokumen resmi lengkap per izin kerja.
+ * - Jika dipilih beberapa PTW: halaman rekap indeks diikuti lembar resmi masing-masing PTW.
+ * - Jika daftar kosong: template formulir resmi PTW siap cetak.
+ */
+export function generatePTWOfficialPDF(
+  project: ProjectInfo,
+  permits: PTWPermitItem[],
+  selectedPermitId?: string
+) {
+  const doc = new jsPDF('p', 'mm', 'a4');
+  const todayIso = new Date().toISOString().split('T')[0];
+
+  const targetPermits =
+    selectedPermitId && selectedPermitId !== 'ALL'
+      ? permits.filter((p) => p.id === selectedPermitId)
+      : permits;
+
+  if (targetPermits.length === 0) {
+    const blankTemplate: PTWPermitItem = {
+      id: 'TEMPLATE',
+      number: 'PTW/PROYEK/____/___',
+      workType: 'Kerja di Ketinggian',
+      location: '___________________________',
+      description: 'Diisi sebelum pekerjaan berisiko tinggi dimulai.',
+      startDate: todayIso,
+      endDate: todayIso,
+      startTime: '08:00',
+      endTime: '17:00',
+      workersCount: 0,
+      hazards: 'Sebutkan potensi bahaya utama di lokasi kerja (jatuh, sengatan listrik, kebakaran, dll.).',
+      controls: 'Sebutkan langkah mitigasi, APD wajib, isolasi energi (LOTO), dan pengawasan HSE.',
+      checklist: [
+        { id: 'c1', label: 'Safety induction & toolbox meeting telah dilaksanakan', checked: false },
+        { id: 'c2', label: 'Seluruh pekerja memakai APD wajib sesuai jenis risiko', checked: false },
+        { id: 'c3', label: 'Barikade, rambu K3, dan APAR tersedia di area kerja', checked: false },
+        { id: 'c4', label: 'Peralatan kerja & perancah telah diinspeksi layak pakai', checked: false },
+      ],
+      status: 'Draft',
+      requestedBy: project.siteManager || '-',
+      contractorSignature: { signed: false, name: project.siteManager || '', position: 'Site Manager / Pelaksana' },
+      mkSignature: { signed: false, name: project.consultantMK || '', position: 'Konsultan MK / Pengawas' },
+      ownerSignature: { signed: false, name: project.director || '', position: 'Owner / Direktur' },
+    };
+    drawPTWPermitPage(doc, project, blankTemplate);
+    applyFooters(doc, `Formulir Resmi Surat Izin Kerja (PTW) — ${project.name}`);
+    doc.save(`Template_Resmi_PTW_${safeSlug(project.name)}.pdf`);
+    return;
+  }
+
+  if (targetPermits.length === 1) {
+    drawPTWPermitPage(doc, project, targetPermits[0]);
+    applyFooters(doc, `Surat Izin Kerja Resmi ${targetPermits[0].number} — ${project.name}`);
+    doc.save(`Surat_Izin_Kerja_${safeSlug(targetPermits[0].number)}.pdf`);
+    return;
+  }
+
+  // Multi-PTW bundle: Index cover page + each official PTW page
+  let y = drawHeaderBand(
+    doc,
+    AMBER,
+    'Bundel Surat Izin Kerja Resmi',
+    'REKAPITULASI & DOKUMEN PERMIT TO WORK (PTW)',
+    project
+  );
+  const activeCount = targetPermits.filter((p) => p.status === 'Aktif' || p.status === 'Disetujui MK').length;
+  const pendingCount = targetPermits.filter((p) => p.status === 'Draft' || p.status === 'Diajukan').length;
+  const closedCount = targetPermits.filter((p) => p.status === 'Ditutup').length;
+
+  y = drawKPIRow(doc, y, [
+    { label: 'Total PTW', value: String(targetPermits.length), sub: 'Dokumen izin terlampir', color: NAVY },
+    { label: 'Aktif / Disetujui', value: String(activeCount), sub: 'Siap / sedang bekerja', color: EMERALD },
+    { label: 'Menunggu Review', value: String(pendingCount), sub: 'Draft / Diajukan', color: AMBER },
+    { label: 'Ditutup', value: String(closedCount), sub: 'Pekerjaan selesai', color: SKY },
+  ]);
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN_X, right: MARGIN_X },
+    theme: 'grid',
+    styles: { fontSize: 7.4, cellPadding: 2.3, textColor: SLATE, lineColor: BORDER, lineWidth: 0.2 },
+    headStyles: { fillColor: NAVY, textColor: WHITE, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: BG_LIGHT },
+    head: [['No.', 'Nomor PTW', 'Jenis Pekerjaan', 'Lokasi', 'Masa Berlaku', 'Pekerja', 'Status']],
+    body: targetPermits.map((p, idx) => [
+      String(idx + 1),
+      p.number,
+      p.workType,
+      p.location,
+      `${fmtDateID(p.startDate)} - ${fmtDateID(p.endDate)}`,
+      String(p.workersCount || 0),
+      p.status,
+    ]),
+    columnStyles: {
+      0: { cellWidth: 9, halign: 'center' },
+      1: { cellWidth: 28, fontStyle: 'bold', textColor: NAVY },
+      5: { cellWidth: 14, halign: 'center' },
+      6: { cellWidth: 24, halign: 'center' },
+    },
+  });
+
+  targetPermits.forEach((p) => {
+    doc.addPage();
+    drawPTWPermitPage(doc, project, p);
+  });
+
+  applyFooters(doc, `Bundel Surat Izin Kerja Resmi (PTW) — ${project.name}`);
+  doc.save(`Bundel_Resmi_PTW_${safeSlug(project.name)}.pdf`);
+}
+
+
+

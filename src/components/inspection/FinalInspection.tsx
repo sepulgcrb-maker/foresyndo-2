@@ -1,5 +1,23 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { WorkItem, ProjectInfo, UserRole, AuditLog, BASTSubmissionData, RolePermissions, BASTWorkflowStage } from '../../types';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import {
+  WorkItem,
+  ProjectInfo,
+  UserRole,
+  AuditLog,
+  BASTSubmissionData,
+  RolePermissions,
+  BASTWorkflowStage,
+  RFINCRTicket,
+  HSEDataBundle,
+  PaymentTerm,
+  LegalDocumentsBundle,
+  ActiveTab,
+} from '../../types';
+import {
+  computeMaintenanceAndBAST2,
+  evaluateGatekeeperStatus,
+} from '../../utils/governanceHelpers';
+import { GatekeeperOverrideModal } from '../common/GatekeeperOverrideModal';
 import { showToast, confirmAction } from '../common/AppDialogHost';
 import {
   fetchBastSubmissionsFromSupabase,
@@ -273,6 +291,11 @@ interface FinalInspectionProps {
   initialBastDocumentData?: Record<string, any>;
   onSyncBastInspections?: (data: Record<string, any>) => void;
   onSyncBastDocumentData?: (data: Record<string, any>) => void;
+  rfiNcrTickets?: RFINCRTicket[];
+  hseData?: HSEDataBundle;
+  paymentTerms?: PaymentTerm[];
+  legalDocuments?: LegalDocumentsBundle;
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
 export const FinalInspection: React.FC<FinalInspectionProps> = ({
@@ -289,10 +312,27 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
   initialBastDocumentData,
   onSyncBastInspections,
   onSyncBastDocumentData,
+  rfiNcrTickets = [],
+  hseData,
+  paymentTerms = [],
+  legalDocuments,
+  onNavigateTab,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'workflow' | 'daftar-bast' | 'checklist' | 'signatures' | 'bast'>('workflow');
   const [showNewBASTModal, setShowNewBASTModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
+  const [pendingGateOverride, setPendingGateOverride] = useState<{
+    kind: 'consultant' | 'owner' | 'tripartit';
+    label: string;
+  } | null>(null);
+
+  const gatekeeper = useMemo(
+    () => evaluateGatekeeperStatus(rfiNcrTickets, hseData),
+    [rfiNcrTickets, hseData]
+  );
+
+  const canOverrideGatekeeper =
+    userRole === 'Owner' || userRole === 'Direktur' || userRole === 'Konsultan' || userRole === 'Admin';
   const [resetSuccessToast, setResetSuccessToast] = useState<string | null>(null);
 
   // BAST Contractor Workflow Submission State
@@ -873,10 +913,17 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
   };
 
   // Bulk Approve - Konsultan MK
-  const handleApproveAllConsultant = () => {
+  const executeApproveAllConsultant = (overrideReason?: string) => {
     if (!canConsultant) return;
     const now = new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' });
     const consultantName = activeUserName || project.consultantMK || 'SAEPUL ANWAR';
+
+    if (overrideReason) {
+      onAddAuditLog(
+        'Override Gatekeeper BAST (MK)',
+        `Verifikasi massal BAST disetujui bersyarat oleh ${consultantName} dengan alasan: "${overrideReason}". Temuan: ${gatekeeper.summaryItems.join('; ')}.`
+      );
+    }
 
     const updated: WorkItemInspectionState = { ...inspections };
     workItems.forEach((wi) => {
@@ -895,11 +942,27 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     );
   };
 
+  const handleApproveAllConsultant = () => {
+    if (!canConsultant) return;
+    if (gatekeeper.hasBlocker) {
+      setPendingGateOverride({ kind: 'consultant', label: 'Verifikasi Massal Konsultan MK (BAST-1)' });
+      return;
+    }
+    executeApproveAllConsultant();
+  };
+
   // Bulk Approve - Owner / Direktur
-  const handleApproveAllOwner = () => {
+  const executeApproveAllOwner = (overrideReason?: string) => {
     if (!canDir) return;
     const now = new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' });
     const ownerName = activeUserName || project.director || 'HASANUDIN';
+
+    if (overrideReason) {
+      onAddAuditLog(
+        'Override Gatekeeper BAST (Owner)',
+        `Pengesahan massal BAST disetujui bersyarat oleh ${ownerName} dengan alasan: "${overrideReason}". Temuan: ${gatekeeper.summaryItems.join('; ')}.`
+      );
+    }
 
     const updated: WorkItemInspectionState = { ...inspections };
     workItems.forEach((wi) => {
@@ -918,11 +981,27 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
     );
   };
 
+  const handleApproveAllOwner = () => {
+    if (!canDir) return;
+    if (gatekeeper.hasBlocker) {
+      setPendingGateOverride({ kind: 'owner', label: 'Pengesahan Massal Owner (BAST-1)' });
+      return;
+    }
+    executeApproveAllOwner();
+  };
+
   // Bulk Approve - Tripartit Lulus 100%
-  const handleApproveAll = () => {
+  const executeApproveAll = (overrideReason?: string) => {
     const now = new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' });
     const consultantName = activeUserName || project.consultantMK || 'SAEPUL ANWAR';
     const ownerName = activeUserName || project.director || 'HASANUDIN';
+
+    if (overrideReason) {
+      onAddAuditLog(
+        'Override Gatekeeper BAST (Tripartit)',
+        `Persetujuan tripartit BAST disetujui bersyarat oleh ${userRole} dengan alasan: "${overrideReason}". Temuan: ${gatekeeper.summaryItems.join('; ')}.`
+      );
+    }
 
     const updated: WorkItemInspectionState = {};
     workItems.forEach((wi) => {
@@ -944,6 +1023,14 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
       'Bulk Inspeksi Akhir Tripartit Approved',
       'Persetujuan massal kelayakan fisik 100% untuk seluruh sektor pekerjaan oleh Konsultan MK dan Direktur/Owner'
     );
+  };
+
+  const handleApproveAll = () => {
+    if (gatekeeper.hasBlocker) {
+      setPendingGateOverride({ kind: 'tripartit', label: 'Persetujuan Tripartit BAST-1' });
+      return;
+    }
+    executeApproveAll();
   };
 
   // Manual Trigger Sync
@@ -1656,6 +1743,122 @@ export const FinalInspection: React.FC<FinalInspectionProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Gatekeeper NCR/K3 & Maintenance/Retention/BAST-2 Tracker */}
+        {(() => {
+          const maint = computeMaintenanceAndBAST2(
+            project,
+            paymentTerms,
+            legalDocuments,
+            bastData.handoverDate
+          );
+          return (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+              <div
+                className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                  gatekeeper.hasBlocker
+                    ? 'bg-rose-500/10 border-rose-500/35'
+                    : 'bg-emerald-500/10 border-emerald-500/30'
+                }`}
+              >
+                <div className="space-y-1 min-w-0">
+                  <p
+                    className={`text-[10px] font-black uppercase flex items-center gap-1.5 ${
+                      gatekeeper.hasBlocker
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" /> Gatekeeper Kesiapan BAST-1 (Mutu &amp; K3)
+                  </p>
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    {gatekeeper.hasBlocker
+                      ? `${gatekeeper.criticalNcrCount} NCR Kritis/Tinggi • ${gatekeeper.openIncidentCount} Insiden K3 Terbuka`
+                      : `Bersih — ${gatekeeper.openRfiCount} RFI & ${gatekeeper.openNcrCount} NCR minor tersisa`}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {gatekeeper.hasBlocker
+                      ? 'Persetujuan massal BAST akan meminta alasan override tertulis dari MK / Owner.'
+                      : 'Tidak ada temuan kritis penghambat serah terima pekerjaan.'}
+                  </p>
+                </div>
+                {onNavigateTab && (
+                  <div className="flex flex-col gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('rfi-ncr')}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      RFI / NCR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('hse')}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-bold cursor-pointer"
+                    >
+                      K3 / PTW
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/30 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-black uppercase text-purple-700 dark:text-purple-300">
+                      Masa Pemeliharaan, Retensi {maint.retentionPercent}% &amp; Jadwal BAST-2
+                    </p>
+                    <p className="font-black text-slate-900 dark:text-white font-mono text-sm mt-0.5">
+                      {formatIDR(maint.retentionAmount)}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      maint.isReadyForBAST2
+                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-purple-500/20 text-purple-700 dark:text-purple-300'
+                    }`}
+                  >
+                    {maint.isReadyForBAST2
+                      ? 'Siap BAST-2'
+                      : maint.isHandoverStarted
+                      ? `Sisa ${maint.daysRemaining} hr`
+                      : `Belum Mulai (${maint.maintenanceDays} hr)`}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-purple-200/70 dark:bg-purple-950 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-purple-600 transition-all"
+                    style={{ width: `${maint.progressPercent}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600 dark:text-slate-300">
+                  <span>BAST-1: <strong>{maint.handoverDate}</strong></span>
+                  <span>Target BAST-2: <strong>{maint.bast2TargetDate}</strong></span>
+                  <span>
+                    Retensi:{' '}
+                    <strong>{maint.retentionTerm?.status || 'Belum Dibayar'}</strong>
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        <GatekeeperOverrideModal
+          isOpen={Boolean(pendingGateOverride)}
+          actionLabel={pendingGateOverride?.label || 'Persetujuan BAST-1'}
+          gatekeeper={gatekeeper}
+          canOverride={canOverrideGatekeeper}
+          onClose={() => setPendingGateOverride(null)}
+          onConfirmOverride={(reason) => {
+            const target = pendingGateOverride?.kind;
+            setPendingGateOverride(null);
+            if (target === 'consultant') executeApproveAllConsultant(reason);
+            else if (target === 'owner') executeApproveAllOwner(reason);
+            else if (target === 'tripartit') executeApproveAll(reason);
+          }}
+        />
 
         {/* Reset Success Toast Alert */}
         {resetSuccessToast && (

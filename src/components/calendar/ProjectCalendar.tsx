@@ -9,6 +9,8 @@ import {
   UserRole,
   ProjectInfo,
   RolePermissions,
+  HSEDataBundle,
+  RFINCRTicket,
 } from '../../types';
 import {
   format,
@@ -71,11 +73,14 @@ interface ProjectCalendarProps {
   paymentTerms: PaymentTerm[];
   materials: MaterialItem[];
   calendarEvents: CalendarEvent[];
+  hseData?: HSEDataBundle;
+  rfiNcrTickets?: RFINCRTicket[];
   userRole: UserRole;
   permissions?: RolePermissions;
   onAddCalendarEvent: (e: Omit<CalendarEvent, 'id'>) => void;
   onDeleteCalendarEvent?: (id: string) => void;
   onUpdateCalendarEvent?: (e: CalendarEvent) => void;
+  onNavigateTab?: (tab: 'hse' | 'rfi-ncr') => void;
 }
 
 export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
@@ -84,11 +89,14 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
   paymentTerms,
   materials,
   calendarEvents,
+  hseData,
+  rfiNcrTickets = [],
   userRole,
   permissions,
   onAddCalendarEvent,
   onDeleteCalendarEvent,
   onUpdateCalendarEvent,
+  onNavigateTab,
 }) => {
   // Calendar Navigation Month State
   const [currentMonthDate, setCurrentMonthDate] = useState<Date>(() => {
@@ -255,8 +263,42 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
       }
     });
 
+    // Auto-sync active/pending PTW permits from K3 / SMKK
+    (hseData?.permits || []).forEach((ptw) => {
+      if (ptw.status === 'Ditutup' || ptw.status === 'Ditolak' || !ptw.startDate) return;
+      combined.push({
+        id: `AUTO-PTW-${ptw.id}`,
+        title: `[PTW] ${ptw.workType} — ${ptw.location}`,
+        date: ptw.startDate,
+        type: 'inspection',
+        status: ptw.status === 'Diajukan' || ptw.status === 'Draft' ? 'Kritis' : 'Mendatang',
+        description: `Surat Izin Kerja ${ptw.number} (${ptw.status}). Berlaku ${ptw.startDate} s/d ${ptw.endDate} (${ptw.startTime}-${ptw.endTime}) untuk ${ptw.workersCount} pekerja.`,
+        location: ptw.location,
+        assignedRole: 'Safety / Konsultan MK',
+        isCustom: false,
+      });
+    });
+
+    // Auto-sync open RFI & NCR due dates
+    const todayIso = format(new Date(), 'yyyy-MM-dd');
+    (rfiNcrTickets || []).forEach((t) => {
+      if (t.status === 'Ditutup' || t.status === 'Ditolak' || !t.dueDate) return;
+      const isOverdue = t.dueDate < todayIso;
+      combined.push({
+        id: `AUTO-RFINCR-${t.id}`,
+        title: `[${t.type}] ${t.title}`,
+        date: t.dueDate,
+        type: t.type === 'NCR' ? 'inspection' : 'meeting',
+        status: isOverdue || t.priority === 'Kritis' || t.type === 'NCR' ? 'Kritis' : 'Mendatang',
+        description: `${t.number} • Prioritas ${t.priority} • Status: ${t.status}. ${t.description || ''}`,
+        location: t.location || 'Site Lapangan',
+        assignedRole: t.assignedTo || 'Konsultan MK',
+        isCustom: false,
+      });
+    });
+
     return combined;
-  }, [calendarEvents, workItems, paymentTerms, materials]);
+  }, [calendarEvents, workItems, paymentTerms, materials, hseData, rfiNcrTickets]);
 
   // Filtered Events
   const filteredEvents = useMemo(() => {
@@ -1309,9 +1351,33 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              {onNavigateTab && selectedEventDetail.id.startsWith('AUTO-PTW-') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEventDetail(null);
+                    onNavigateTab('hse');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Buka Modul K3 / PTW →
+                </button>
+              )}
+              {onNavigateTab && selectedEventDetail.id.startsWith('AUTO-RFINCR-') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEventDetail(null);
+                    onNavigateTab('rfi-ncr');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer"
+                >
+                  Buka Tiket RFI / NCR →
+                </button>
+              )}
               <button
                 onClick={() => setSelectedEventDetail(null)}
-                className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 text-xs"
+                className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer"
               >
                 Tutup
               </button>

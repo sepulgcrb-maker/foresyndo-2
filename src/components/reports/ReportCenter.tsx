@@ -34,6 +34,7 @@ import {
   HardHat,
   AlertCircle,
   Activity,
+  ShieldCheck,
 } from 'lucide-react';
 import { generatePDFReport, generateExcelReport } from '../../utils/exportEngine';
 import {
@@ -46,6 +47,9 @@ import {
   generateHSEPDF,
   generateRFINCRPDF,
   generateEVMPDF,
+  generateExecutiveBoardPackPDF,
+  generatePTWOfficialPDF,
+  computeEVMMetrics,
 } from '../../utils/operationsPdfExporter';
 import { createDefaultLegalDocuments } from '../contracts/ContractLegalHub';
 import { showToast } from '../common/AppDialogHost';
@@ -104,6 +108,50 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
   const effectiveHSE: HSEDataBundle = hseData || { inspections: [], permits: [] };
   const [selectedReport, setSelectedReport] = useState<ReportType>('Progress');
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
+  const [selectedPtwId, setSelectedPtwId] = useState<string>('ALL');
+
+  // Combined Executive Summary PDF options
+  const [execOptions, setExecOptions] = useState({
+    includeEVM: true,
+    includeTermin: true,
+    includeK3: true,
+    includeRfiNcr: true,
+    activeTicketsOnly: true,
+    executiveNotes: '',
+  });
+  const evmPreview = computeEVMMetrics(project, workItems, contractorTransactions, paymentTerms);
+  const activeRfiNcrCount = rfiNcrTickets.filter((t) => t.status !== 'Ditutup' && t.status !== 'Ditolak').length;
+  const activePtwCount = effectiveHSE.permits.filter((p) => p.status === 'Aktif' || p.status === 'Disetujui MK').length;
+  const hasAnyExecSection =
+    execOptions.includeEVM || execOptions.includeTermin || execOptions.includeK3 || execOptions.includeRfiNcr;
+
+  const handleExportCombinedExecutivePDF = () => {
+    if (!hasAnyExecSection) {
+      showToast('Pilih minimal satu modul untuk dimasukkan ke PDF ringkasan.', 'warning');
+      return;
+    }
+    generateExecutiveBoardPackPDF(
+      project,
+      workItems,
+      paymentTerms,
+      contractorTransactions,
+      effectiveLegalDocs,
+      effectiveHSE,
+      rfiNcrTickets,
+      execOptions
+    );
+    const includedLabels = [
+      execOptions.includeEVM ? 'EVM' : null,
+      execOptions.includeTermin ? 'Termin' : null,
+      execOptions.includeK3 ? 'K3/PTW' : null,
+      execOptions.includeRfiNcr ? 'RFI/NCR' : null,
+    ].filter(Boolean);
+    onAddAuditLog?.(
+      'Ekspor PDF Ringkasan Eksekutif Gabungan',
+      `Mengunduh PDF gabungan (${includedLabels.join(', ')}) proyek ${project.name}.`
+    );
+    showToast(`PDF Ringkasan Eksekutif Gabungan (${includedLabels.join(', ')}) berhasil diekspor.`, 'success');
+  };
 
   const reportTypes: { id: ReportType; label: string; desc: string }[] = [
     { id: 'Kurva-S', label: 'Analisis Kurva-S', desc: 'Evaluasi jadwal S-Curve rencana vs realisasi & Schedule Variance' },
@@ -397,17 +445,117 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
         </div>
       </div>
 
+      {/* Ringkasan Eksekutif Gabungan PDF (K3, RFI/NCR, EVM & Termin) */}
+      <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-sky-950 to-slate-900 text-white border border-sky-800/50 shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-300 text-[10px] font-bold uppercase tracking-wider">
+              <Sparkles className="w-3 h-3" /> Paket Laporan Rapat Direksi &amp; Owner
+            </div>
+            <h3 className="text-base font-black text-white">
+              Ekspor PDF Ringkasan Eksekutif Gabungan (K3, RFI/NCR &amp; EVM)
+            </h3>
+            <p className="text-xs text-slate-300">
+              Pilih modul yang ingin digabungkan ke dalam satu dokumen PDF profesional siap cetak untuk rapat koordinasi proyek.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportCombinedExecutivePDF}
+            disabled={!hasAnyExecSection}
+            className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25 cursor-pointer transition-all shrink-0"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>Ekspor PDF Gabungan</span>
+          </button>
+        </div>
+
+        {/* Selectable Module Checkboxes */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          {[
+            {
+              key: 'includeEVM' as const,
+              title: 'EVM & Komposisi Biaya',
+              meta: `SPI ${evmPreview.spi.toFixed(2)} • CPI ${evmPreview.cpi.toFixed(2)}`,
+              activeCls: 'bg-emerald-500/20 border-emerald-400/50 text-white',
+            },
+            {
+              key: 'includeK3' as const,
+              title: 'K3 / SMKK & PTW',
+              meta: `${effectiveHSE.inspections.length} inspeksi • ${activePtwCount} PTW aktif`,
+              activeCls: 'bg-amber-500/20 border-amber-400/50 text-white',
+            },
+            {
+              key: 'includeRfiNcr' as const,
+              title: 'RFI & NCR (Mutu)',
+              meta: `${activeRfiNcrCount} aktif dari ${rfiNcrTickets.length} tiket`,
+              activeCls: 'bg-indigo-500/20 border-indigo-400/50 text-white',
+            },
+            {
+              key: 'includeTermin' as const,
+              title: 'Termin & Addendum',
+              meta: `${paymentTerms.length} tahap termin`,
+              activeCls: 'bg-sky-500/20 border-sky-400/50 text-white',
+            },
+          ].map((opt) => {
+            const checked = execOptions[opt.key];
+            return (
+              <label
+                key={opt.key}
+                className={`p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-all select-none ${
+                  checked
+                    ? opt.activeCls
+                    : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-500'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) => setExecOptions((prev) => ({ ...prev, [opt.key]: e.target.checked }))}
+                  className="mt-0.5 accent-sky-400 w-3.5 h-3.5 cursor-pointer shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="font-bold leading-tight">{opt.title}</p>
+                  <p className="text-[10px] opacity-80 mt-0.5 truncate">{opt.meta}</p>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+          <input
+            type="text"
+            value={execOptions.executiveNotes}
+            onChange={(e) => setExecOptions((prev) => ({ ...prev, executiveNotes: e.target.value }))}
+            placeholder="Catatan pengantar eksekutif (opsional, akan ditampilkan di bagian atas PDF)..."
+            className="flex-1 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-white placeholder-slate-400 outline-none focus:border-sky-400"
+          />
+          {execOptions.includeRfiNcr && (
+            <label className="inline-flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer shrink-0 select-none">
+              <input
+                type="checkbox"
+                checked={execOptions.activeTicketsOnly}
+                onChange={(e) => setExecOptions((prev) => ({ ...prev, activeTicketsOnly: e.target.checked }))}
+                className="accent-sky-400 w-3.5 h-3.5 cursor-pointer"
+              />
+              Hanya tiket RFI/NCR aktif
+            </label>
+          )}
+        </div>
+      </div>
+
       {/* Laporan Operasional Baru: K3/SMKK, RFI/NCR & EVM */}
       <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg space-y-4">
         <div>
           <h3 className="text-sm font-black text-slate-900 dark:text-white">
-            Laporan Operasional: K3 / SMKK, RFI &amp; NCR, serta Analisis EVM
+            Laporan Operasional Satuan: K3 / SMKK, RFI &amp; NCR, serta Analisis EVM
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Ekspor PDF resmi langsung dari modul keselamatan kerja, kontrol mutu teknis, dan kinerja biaya jadwal (EVM).
+            Ekspor PDF resmi per modul secara terpisah jika hanya membutuhkan salah satu laporan.
           </p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/25 flex flex-col justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <HardHat className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
@@ -438,6 +586,76 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({
                 className="flex-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Download className="w-3 h-3" /> Ekspor PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-orange-500/5 border border-orange-500/30 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900 dark:text-white">Surat Izin Kerja (PTW)</p>
+                  <p className="text-[10px] text-slate-500">
+                    {effectiveHSE.permits.length > 0
+                      ? `${effectiveHSE.permits.length} izin resmi siap cetak`
+                      : 'Template formulir resmi siap cetak'}
+                  </p>
+                </div>
+              </div>
+              {effectiveHSE.permits.length > 0 && (
+                <select
+                  value={selectedPtwId}
+                  onChange={(e) => setSelectedPtwId(e.target.value)}
+                  className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-orange-300/70 dark:border-slate-700 text-[10px] font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-orange-500"
+                >
+                  <option value="ALL">Semua PTW ({effectiveHSE.permits.length} Bundel Resmi)</option>
+                  {effectiveHSE.permits.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.number} — {p.workType} ({p.status})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('hse')}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Buka
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  generatePTWOfficialPDF(project, effectiveHSE.permits, selectedPtwId);
+                  const chosen =
+                    selectedPtwId !== 'ALL'
+                      ? effectiveHSE.permits.find((p) => p.id === selectedPtwId)
+                      : undefined;
+                  onAddAuditLog?.(
+                    'Ekspor PDF Resmi PTW (Pusat Laporan)',
+                    chosen
+                      ? `Mengunduh Surat Izin Kerja resmi ${chosen.number} (${chosen.workType}).`
+                      : effectiveHSE.permits.length > 0
+                      ? `Mengunduh bundel resmi ${effectiveHSE.permits.length} Surat Izin Kerja (PTW).`
+                      : `Mengunduh template resmi formulir Surat Izin Kerja (PTW).`
+                  );
+                  showToast(
+                    chosen
+                      ? `PDF resmi ${chosen.number} berhasil diekspor.`
+                      : effectiveHSE.permits.length > 0
+                      ? `Bundel resmi ${effectiveHSE.permits.length} PTW berhasil diekspor.`
+                      : 'Template formulir resmi PTW berhasil diekspor.',
+                    'success'
+                  );
+                }}
+                className="flex-1 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" /> PDF Resmi PTW
               </button>
             </div>
           </div>

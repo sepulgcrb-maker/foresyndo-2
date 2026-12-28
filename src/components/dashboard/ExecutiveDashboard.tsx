@@ -22,6 +22,9 @@ import {
   QrCode,
   Wallet,
   HardHat,
+  FileDiff,
+  AlertCircle,
+  Download,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -45,6 +48,10 @@ import {
   DailyLog,
   SupplierPurchaseOrder,
   SupplierPartner,
+  HSEDataBundle,
+  RFINCRTicket,
+  ContractorTransaction,
+  LegalDocumentsBundle,
 } from '../../types';
 import { CircularProgress } from './CircularProgress';
 import { MLForecastingModule } from './MLForecastingModule';
@@ -66,6 +73,10 @@ import {
   generateSCurveData,
 } from '../../utils/calculations';
 import { generateSCurvePDF } from '../../utils/exportEngine';
+import { computeEVMMetrics, generateExecutiveBoardPackPDF } from '../../utils/operationsPdfExporter';
+import { computeResourceCostSyncSummary, ResourceSyncSource } from '../../utils/resourceCostSync';
+import { EquipmentItem, WorkerItem } from '../../types';
+import { showToast } from '../common/AppDialogHost';
 import { ActiveTab } from '../layout/Sidebar';
 
 interface ExecutiveDashboardProps {
@@ -77,8 +88,15 @@ interface ExecutiveDashboardProps {
   dailyLogs?: DailyLog[];
   purchaseOrders?: SupplierPurchaseOrder[];
   suppliers?: SupplierPartner[];
+  workers?: WorkerItem[];
+  equipments?: EquipmentItem[];
+  hseData?: HSEDataBundle;
+  rfiNcrTickets?: RFINCRTicket[];
+  contractorTransactions?: ContractorTransaction[];
+  legalDocuments?: LegalDocumentsBundle;
   currentRole?: UserRole;
   onNavigateTab: (tab: ActiveTab) => void;
+  onSyncResourceCosts?: (source?: ResourceSyncSource) => void;
   onAddNotification?: (notif: Omit<NotificationItem, 'id' | 'timestamp' | 'isRead'>) => void;
   onAddAuditLog?: (action: string, details: string) => void;
   darkMode?: boolean;
@@ -94,13 +112,24 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   dailyLogs = [],
   purchaseOrders = [],
   suppliers = [],
+  workers = [],
+  equipments = [],
+  hseData,
+  rfiNcrTickets = [],
+  contractorTransactions = [],
+  legalDocuments,
   currentRole = 'Direktur',
   onNavigateTab,
+  onSyncResourceCosts,
   onAddNotification,
   onAddAuditLog,
   darkMode = false,
   onOpenQrModal,
 }) => {
+  const resourceCostSync = useMemo(
+    () => computeResourceCostSyncSummary(workers, equipments, purchaseOrders, contractorTransactions),
+    [workers, equipments, purchaseOrders, contractorTransactions]
+  );
   const [chartMode, setChartMode] = useState<'cumulative' | 'weekly'>('cumulative');
 
   const physicalProgress = calculatePhysicalProgress(workItems);
@@ -108,6 +137,79 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   const deviation = calculateDeviation(physicalProgress, targetProgress);
   const duration = calculateProjectDuration(project);
   const finance = calculateFinancialSummary(project.contractValue, paymentTerms);
+
+  // Cross-module KPIs: K3/SMKK, RFI/NCR, EVM, Addendum/CCO
+  const crossModuleKPI = useMemo(() => {
+    const todayIso = new Date().toISOString().split('T')[0];
+    const inspections = hseData?.inspections || [];
+    const permits = hseData?.permits || [];
+    const apdList = inspections.filter((i) => typeof i.apdCompliancePercent === 'number');
+    const avgApd = apdList.length
+      ? Math.round(apdList.reduce((s, i) => s + (i.apdCompliancePercent || 0), 0) / apdList.length)
+      : 100;
+    const baseDate = hseData?.lastIncidentDate || project.startDate || todayIso;
+    const zeroAccidentDays = Math.max(
+      0,
+      Math.floor((Date.now() - new Date(`${baseDate}T00:00:00`).getTime()) / 86400000)
+    );
+    const openIncidents = inspections.filter(
+      (i) => (i.type === 'Insiden Kerja' || i.type === 'Near Miss') && i.status !== 'Selesai'
+    ).length;
+    const pendingPtw = permits.filter((p) => p.status === 'Draft' || p.status === 'Diajukan').length;
+
+    const openTickets = rfiNcrTickets.filter((t) => t.status !== 'Ditutup' && t.status !== 'Ditolak');
+    const openRfi = openTickets.filter((t) => t.type === 'RFI').length;
+    const openNcr = openTickets.filter((t) => t.type === 'NCR').length;
+    const criticalNcr = openTickets.filter(
+      (t) => t.type === 'NCR' && (t.priority === 'Kritis' || t.priority === 'Tinggi')
+    ).length;
+    const overdueTickets = openTickets.filter((t) => t.dueDate && t.dueDate < todayIso).length;
+
+    const evm = computeEVMMetrics(project, workItems, contractorTransactions, paymentTerms);
+
+    const addendums = legalDocuments?.addendums || [];
+    const approvedAddendums = addendums.filter((a) => a.status === 'Disetujui Owner');
+    const addValueDelta = approvedAddendums.reduce((s, a) => s + (a.valueDelta || 0), 0);
+    const addTimeDelta = approvedAddendums.reduce((s, a) => s + (a.timeDeltaDays || 0), 0);
+
+    return {
+      zeroAccidentDays,
+      avgApd,
+      openIncidents,
+      pendingPtw,
+      openRfi,
+      openNcr,
+      criticalNcr,
+      overdueTickets,
+      evm,
+      approvedAddCount: approvedAddendums.length,
+      totalAddCount: addendums.length,
+      addValueDelta,
+      addTimeDelta,
+    };
+  }, [hseData, rfiNcrTickets, project, workItems, contractorTransactions, paymentTerms, legalDocuments]);
+
+  const handleExportBoardPack = () => {
+    try {
+      generateExecutiveBoardPackPDF(
+        project,
+        workItems,
+        paymentTerms,
+        contractorTransactions,
+        legalDocuments,
+        hseData,
+        rfiNcrTickets
+      );
+      onAddAuditLog?.(
+        'Ekspor Board Pack PDF',
+        `Mengunduh Ringkasan Eksekutif Gabungan (Board Pack PDF) proyek ${project.name}.`
+      );
+      showToast('Executive Board Pack PDF berhasil diekspor.', 'success');
+    } catch (err) {
+      console.error('Gagal ekspor Board Pack PDF:', err);
+      showToast('Gagal mengekspor Board Pack PDF.', 'error');
+    }
+  };
 
   // Velocity and completion projection calculations
   const dailyVelocity = physicalProgress / Math.max(1, duration.elapsedDays); // % progress per elapsed day
@@ -232,6 +334,15 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                     <span>QR Verifikasi Lapangan</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={handleExportBoardPack}
+                  className="px-3 py-1 rounded-full text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                  title="Unduh PDF Ringkasan Eksekutif Gabungan (Progres, EVM, Termin, Addendum, K3 & RFI/NCR)"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Board Pack PDF</span>
+                </button>
               </div>
 
               <h2
@@ -408,6 +519,176 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Unified Cross-Module KPI Strip: K3/SMKK, RFI/NCR, EVM & Addendum/CCO */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigateTab('hse')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 shadow-sm transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 flex items-center gap-1">
+              <HardHat className="w-3.5 h-3.5" /> K3 / SMKK &amp; PTW
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-500 transition-transform group-hover:translate-x-0.5" />
+          </div>
+          <p className="text-xl font-black text-slate-900 dark:text-white mt-1.5 tabular-nums">
+            {crossModuleKPI.zeroAccidentDays} Hari Aman
+          </p>
+          <p className="text-[10px] text-slate-500 mt-0.5">
+            APD {crossModuleKPI.avgApd}% • PTW pending: {crossModuleKPI.pendingPtw}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('rfi-ncr')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 shadow-sm transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5" /> RFI &amp; NCR (Mutu)
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500 transition-transform group-hover:translate-x-0.5" />
+          </div>
+          <p className="text-xl font-black text-slate-900 dark:text-white mt-1.5 tabular-nums">
+            {crossModuleKPI.openRfi} RFI • {crossModuleKPI.openNcr} NCR
+          </p>
+          <p className={`text-[10px] mt-0.5 ${crossModuleKPI.overdueTickets > 0 ? 'text-rose-500 font-bold' : 'text-slate-500'}`}>
+            {crossModuleKPI.overdueTickets > 0
+              ? `${crossModuleKPI.overdueTickets} tiket melewati tenggat`
+              : 'Semua tiket sesuai jadwal'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('scurve')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 shadow-sm transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <Activity className="w-3.5 h-3.5" /> Kinerja EVM
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-500 transition-transform group-hover:translate-x-0.5" />
+          </div>
+          <p className="text-xl font-black text-slate-900 dark:text-white mt-1.5 tabular-nums">
+            SPI {crossModuleKPI.evm.spi.toFixed(2)} • CPI {crossModuleKPI.evm.cpi.toFixed(2)}
+          </p>
+          <p className="text-[10px] text-slate-500 mt-0.5">
+            EAC: {formatIDR(crossModuleKPI.evm.eac)}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('contracts')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-violet-400 shadow-sm transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase text-violet-600 dark:text-violet-400 flex items-center gap-1">
+              <FileDiff className="w-3.5 h-3.5" /> Addendum &amp; CCO
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-violet-500 transition-transform group-hover:translate-x-0.5" />
+          </div>
+          <p className="text-xl font-black text-slate-900 dark:text-white mt-1.5 tabular-nums">
+            {crossModuleKPI.approvedAddCount}/{crossModuleKPI.totalAddCount} Disetujui
+          </p>
+          <p className="text-[10px] text-slate-500 mt-0.5">
+            {crossModuleKPI.addValueDelta >= 0 ? '+' : '-'} {formatIDR(Math.abs(crossModuleKPI.addValueDelta))} • EOT {crossModuleKPI.addTimeDelta >= 0 ? `+${crossModuleKPI.addTimeDelta}` : crossModuleKPI.addTimeDelta} hr
+          </p>
+        </button>
+      </div>
+
+      {/* Automatic Cross-Module Risk Alerts */}
+      {(crossModuleKPI.criticalNcr > 0 ||
+        crossModuleKPI.overdueTickets > 0 ||
+        crossModuleKPI.pendingPtw > 0 ||
+        crossModuleKPI.openIncidents > 0 ||
+        crossModuleKPI.evm.spi < 0.95 ||
+        crossModuleKPI.evm.cpi < 0.95 ||
+        resourceCostSync.totalPendingCount > 0 ||
+        resourceCostSync.po.unpaidCount > 0) && (
+        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-black text-rose-600 dark:text-rose-400 flex items-center gap-1.5 mr-1">
+            <AlertTriangle className="w-4 h-4" /> Perlu Tindak Lanjut:
+          </span>
+          {resourceCostSync.totalPendingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('contractor-finance')}
+              className="px-2.5 py-1 rounded-full bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold cursor-pointer"
+              title={`Total siap dicatat: ${formatIDR(resourceCostSync.totalPendingAmount)}`}
+            >
+              {resourceCostSync.totalPendingCount} Biaya Belum Sinkron ({formatIDR(resourceCostSync.totalPendingAmount)})
+            </button>
+          )}
+          {resourceCostSync.totalPendingCount > 0 && onSyncResourceCosts && (
+            <button
+              type="button"
+              onClick={() => onSyncResourceCosts()}
+              className="px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              Sinkron Sekarang
+            </button>
+          )}
+          {resourceCostSync.po.unpaidCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('suppliers')}
+              className="px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              {resourceCostSync.po.unpaidCount} PO Belum Lunas
+            </button>
+          )}
+          {crossModuleKPI.criticalNcr > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('rfi-ncr')}
+              className="px-2.5 py-1 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              {crossModuleKPI.criticalNcr} NCR Kritis/Tinggi
+            </button>
+          )}
+          {crossModuleKPI.overdueTickets > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('rfi-ncr')}
+              className="px-2.5 py-1 rounded-full bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              {crossModuleKPI.overdueTickets} RFI/NCR Lewat Tenggat
+            </button>
+          )}
+          {crossModuleKPI.pendingPtw > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('hse')}
+              className="px-2.5 py-1 rounded-full bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold cursor-pointer"
+            >
+              {crossModuleKPI.pendingPtw} PTW Menunggu Persetujuan
+            </button>
+          )}
+          {crossModuleKPI.openIncidents > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('hse')}
+              className="px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-[11px] font-bold cursor-pointer"
+            >
+              {crossModuleKPI.openIncidents} Insiden K3 Terbuka
+            </button>
+          )}
+          {(crossModuleKPI.evm.spi < 0.95 || crossModuleKPI.evm.cpi < 0.95) && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('scurve')}
+              className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              EVM Waspada (SPI {crossModuleKPI.evm.spi.toFixed(2)} / CPI {crossModuleKPI.evm.cpi.toFixed(2)})
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Pengingat Otomatis Termin Pembayaran Mendekati Jatuh Tempo */}
       <PaymentTermReminderAlert

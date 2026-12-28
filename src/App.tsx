@@ -7,6 +7,7 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useMemo,
   useRef,
 } from 'react';
 
@@ -36,6 +37,16 @@ import {
   HSEDataBundle,
   RFINCRTicket,
 } from './types';
+import {
+  buildTransactionsFromPendingItems,
+  computeResourceCostSyncSummary,
+  ResourceSyncSource,
+} from './utils/resourceCostSync';
+import {
+  buildApprovalInboxItems,
+  isTermRecordedInFinance,
+} from './utils/governanceHelpers';
+import { ApprovalInboxDrawer } from './components/common/ApprovalInboxDrawer';
 
 import {
   INITIAL_PROJECT_INFO,
@@ -105,6 +116,7 @@ import {
   calculatePhysicalProgress,
   calculateTargetProgress,
   calculateDeviation,
+  formatIDR,
 } from './utils/calculations';
 import {
   computeDaysOffset,
@@ -692,6 +704,8 @@ export default function App() {
       return [];
     }
   });
+
+  const [isApprovalInboxOpen, setIsApprovalInboxOpen] = useState(false);
 
   const handleSyncCustomMaterialCategories = useCallback((nextCats: string[]) => {
     setCustomMaterialCategories(nextCats);
@@ -4438,6 +4452,208 @@ export default function App() {
       targetProgress
     );
 
+  const resourceCostSyncSummary = useMemo(
+    () =>
+      computeResourceCostSyncSummary(
+        workers,
+        equipments,
+        purchaseOrders,
+        contractorTransactions
+      ),
+    [workers, equipments, purchaseOrders, contractorTransactions]
+  );
+
+  const handleSyncResourceCosts = (source?: ResourceSyncSource) => {
+    const items = source
+      ? resourceCostSyncSummary.allPendingItems.filter((i) => i.source === source)
+      : resourceCostSyncSummary.allPendingItems;
+
+    if (items.length === 0) {
+      showToast('Seluruh biaya sumber daya sudah tersinkronisasi dengan Keuangan Proyek.', 'info');
+      return;
+    }
+
+    const created = buildTransactionsFromPendingItems(
+      items,
+      contractorTransactions.length,
+      userNameMap[currentRole] || currentRole
+    );
+    const projectId = project.id || PROJECT_ID;
+    lastLocalProcurementMutationRef.current = Date.now();
+    setContractorTransactions((prev) => [...created, ...prev]);
+
+    void Promise.all(
+      created.map((trx) => upsertContractorTransactionToSupabase(trx, projectId))
+    ).then((results) => {
+      const failed = results.find((r) => !r.success && r.errorCode);
+      if (failed) {
+        showToast(
+          `Sebagian transaksi gagal disimpan ke Supabase: ${failed.errorMessage}`,
+          'warning'
+        );
+      }
+    });
+
+    const totalAmt = created.reduce((s, t) => s + t.amount, 0);
+    const scopeLabel =
+      source === 'workforce'
+        ? 'Upah Tenaga Kerja'
+        : source === 'equipment'
+        ? 'Biaya Alat Berat'
+        : source === 'po'
+        ? 'PO Supplier'
+        : 'Tenaga Kerja, Alat & PO';
+
+    addAuditLog(
+      'Sinkronisasi Biaya ke EVM',
+      `Mencatat otomatis ${created.length} transaksi (${scopeLabel}) senilai ${formatIDR(totalAmt)} ke Keuangan Proyek & AC EVM.`
+    );
+    showToast(
+      `${created.length} biaya (${scopeLabel}) senilai ${formatIDR(totalAmt)} berhasil disinkronkan ke Keuangan & EVM.`,
+      'success'
+    );
+  };
+
+  const sidebarActionBadges = useMemo(() => {
+    const todayIso = new Date().toISOString().split('T')[0];
+    const badges: Partial<
+      Record<ActiveTab, { count: number; title?: string; tone?: 'amber' | 'rose' | 'sky' }>
+    > = {};
+
+    if (resourceCostSyncSummary.totalPendingCount > 0) {
+      badges['contractor-finance'] = {
+        count: resourceCostSyncSummary.totalPendingCount,
+        title: `${resourceCostSyncSummary.totalPendingCount} biaya sumber daya siap disinkronkan ke Keuangan & EVM`,
+        tone: 'amber',
+      };
+    }
+    if (resourceCostSyncSummary.workforce.pendingItems.length > 0) {
+      badges.workforce = {
+        count: resourceCostSyncSummary.workforce.pendingItems.length,
+        title: `${resourceCostSyncSummary.workforce.pendingItems.length} upah pekerja belum dicatat ke Keuangan Proyek`,
+        tone: 'amber',
+      };
+    }
+    if (resourceCostSyncSummary.equipment.pendingItems.length > 0) {
+      badges.equipment = {
+        count: resourceCostSyncSummary.equipment.pendingItems.length,
+        title: `${resourceCostSyncSummary.equipment.pendingItems.length} biaya alat berat belum dicatat ke Keuangan Proyek`,
+        tone: 'amber',
+      };
+    }
+    const supplierBadgeCount =
+      resourceCostSyncSummary.po.pendingItems.length + resourceCostSyncSummary.po.unpaidCount;
+    if (supplierBadgeCount > 0) {
+      badges.suppliers = {
+        count: supplierBadgeCount,
+        title: `${resourceCostSyncSummary.po.pendingItems.length} PO belum dicatat • ${resourceCostSyncSummary.po.unpaidCount} PO belum lunas`,
+        tone: resourceCostSyncSummary.po.unpaidCount > 0 ? 'sky' : 'amber',
+      };
+    }
+
+    const pendingPtw = (hseData?.permits || []).filter(
+      (p) => p.status === 'Draft' || p.status === 'Diajukan'
+    ).length;
+    const openIncidents = (hseData?.inspections || []).filter(
+      (i) => (i.type === 'Insiden Kerja' || i.type === 'Near Miss') && i.status !== 'Selesai'
+    ).length;
+    if (pendingPtw + openIncidents > 0) {
+      badges.hse = {
+        count: pendingPtw + openIncidents,
+        title: `${pendingPtw} PTW menunggu persetujuan • ${openIncidents} insiden terbuka`,
+        tone: openIncidents > 0 ? 'rose' : 'amber',
+      };
+    }
+
+    const openTickets = (rfiNcrTickets || []).filter(
+      (t) => t.status !== 'Ditutup' && t.status !== 'Ditolak'
+    );
+    const urgentTickets = openTickets.filter(
+      (t) =>
+        (t.dueDate && t.dueDate < todayIso) ||
+        (t.type === 'NCR' && (t.priority === 'Kritis' || t.priority === 'Tinggi'))
+    ).length;
+    if (urgentTickets > 0) {
+      badges['rfi-ncr'] = {
+        count: urgentTickets,
+        title: `${urgentTickets} tiket NCR kritis / lewat tenggat`,
+        tone: 'rose',
+      };
+    }
+
+    return badges;
+  }, [resourceCostSyncSummary, hseData, rfiNcrTickets]);
+
+  const approvalInboxItems = useMemo(
+    () =>
+      buildApprovalInboxItems({
+        paymentTerms,
+        rfiNcrTickets,
+        hseData,
+        legalDocuments,
+        purchaseOrders,
+      }),
+    [paymentTerms, rfiNcrTickets, hseData, legalDocuments, purchaseOrders]
+  );
+
+  const handleSyncPaidTermsToFinance = () => {
+    const unsynced = paymentTerms.filter(
+      (t) => t.status === 'Dibayar' && !isTermRecordedInFinance(t, contractorTransactions)
+    );
+    if (unsynced.length === 0) {
+      showToast('Semua Termin berstatus Dibayar sudah tercatat di Keuangan Proyek.', 'info');
+      return;
+    }
+    const projectId = project.id || PROJECT_ID;
+    const stamp = Date.now();
+    const created: ContractorTransaction[] = unsynced.map((term, idx) => {
+      const effectiveDate = term.paymentDate || new Date().toISOString().split('T')[0];
+      const [yr, mo] = effectiveDate.split('-');
+      const seq = String(contractorTransactions.length + idx + 1).padStart(3, '0');
+      const netAmount = Number(term.netPayableValue || term.grossValue || 0);
+      return {
+        id: `TRX-TERM-${term.termNumber}-${stamp}-${idx}`,
+        transactionNumber: `TRX-IN/${yr}/${mo}-${seq}`,
+        date: effectiveDate,
+        type: 'Pemasukan',
+        category: 'Penerimaan Termin Owner',
+        description: `Pencairan Termin ${term.termNumber}: ${term.title}`,
+        amount: netAmount,
+        paymentMethod: 'Transfer Bank',
+        recipientOrPayer: project.owner || 'PT. FORESYNDO GLOBAL INDONESIA',
+        receiptRef:
+          term.invoiceNumber || term.bapReference || `BAP-TERMIN-${term.termNumber}`,
+        approvedBy: term.approvedBy || project.director || 'HASANUDIN',
+        status: 'Terverifikasi',
+        notes: `Sinkronisasi otomatis dari Termin ${term.termNumber} (${term.termValuePercent}%) [TERMIN-${term.termNumber}].`,
+      };
+    });
+
+    lastLocalProcurementMutationRef.current = Date.now();
+    setContractorTransactions((prev) => [...created, ...prev]);
+    void Promise.all(
+      created.map((trx) => upsertContractorTransactionToSupabase(trx, projectId))
+    ).then((results) => {
+      const failed = results.find((r) => !r.success && r.errorCode);
+      if (failed) {
+        showToast(
+          `Sebagian pemasukan Termin gagal disimpan ke Supabase: ${failed.errorMessage}`,
+          'warning'
+        );
+      }
+    });
+
+    const totalAmt = created.reduce((s, t) => s + t.amount, 0);
+    addAuditLog(
+      'Sinkronisasi Kas Masuk Termin',
+      `Mencatat otomatis ${created.length} pemasukan Termin dibayar senilai ${formatIDR(totalAmt)} ke Keuangan Proyek.`
+    );
+    showToast(
+      `${created.length} pemasukan Termin (${formatIDR(totalAmt)}) berhasil disinkronkan ke Keuangan Proyek.`,
+      'success'
+    );
+  };
+
   const unreadDocCount =
     notifications.filter(
       (n) =>
@@ -4648,6 +4864,8 @@ export default function App() {
             true
           )
         }
+        approvalInboxCount={approvalInboxItems.length}
+        onOpenApprovalInbox={() => setIsApprovalInboxOpen(true)}
         onOpenSupabaseModal={() =>
           setIsSupabaseModalOpen(
             true
@@ -4794,6 +5012,7 @@ export default function App() {
           unreadDocCount={
             unreadDocCount
           }
+          actionBadges={sidebarActionBadges}
           onOpenSettingsModal={
             isOwner
               ? () =>
@@ -4936,6 +5155,13 @@ export default function App() {
                       true
                     )
                   }
+                  hseData={hseData}
+                  rfiNcrTickets={rfiNcrTickets}
+                  contractorTransactions={contractorTransactions}
+                  legalDocuments={legalDocuments}
+                  workers={workers}
+                  equipments={equipments}
+                  onSyncResourceCosts={handleSyncResourceCosts}
                 />
               )}
 
@@ -5020,6 +5246,9 @@ export default function App() {
                   onUpdateCalendarEvent={
                     handleUpdateCalendarEvent
                   }
+                  hseData={hseData}
+                  rfiNcrTickets={rfiNcrTickets}
+                  onNavigateTab={(tab) => setActiveTab(tab)}
                 />
               )}
 
@@ -5042,6 +5271,19 @@ export default function App() {
                     workItems={workItems}
                     contractorTransactions={contractorTransactions}
                     paymentTerms={paymentTerms}
+                    workers={workers}
+                    equipments={equipments}
+                    purchaseOrders={purchaseOrders}
+                    canSyncCosts={
+                      currentRole === 'Kontraktor' ||
+                      currentRole === 'Konsultan' ||
+                      currentRole === 'Owner' ||
+                      currentRole === 'Direktur' ||
+                      currentRole === 'Site Manager' ||
+                      currentRole === 'Admin'
+                    }
+                    onSyncResourceCosts={handleSyncResourceCosts}
+                    onNavigateTab={setActiveTab}
                     onAddAuditLog={addAuditLog}
                   />
                 </>
@@ -5091,6 +5333,24 @@ export default function App() {
                   onDeleteDailyLog={
                     handleDeleteDailyLog
                   }
+                  hseData={hseData}
+                  onOpenHSETab={() => setActiveTab('hse')}
+                  onQuickAddHSE={(item) => {
+                    const created = { ...item, id: `HSE-${Date.now()}` };
+                    handleUpdateHSEData({
+                      ...hseData,
+                      inspections: [created, ...(hseData.inspections || [])],
+                      lastIncidentDate:
+                        item.type === 'Insiden Kerja' &&
+                        (!hseData.lastIncidentDate || item.date > hseData.lastIncidentDate)
+                          ? item.date
+                          : hseData.lastIncidentDate,
+                    });
+                    addAuditLog(
+                      'Log K3 Harian',
+                      `Mencatat ${item.type}: "${item.title}" dari Monitoring Harian.`
+                    );
+                  }}
                 />
               )}
 
@@ -5153,6 +5413,13 @@ export default function App() {
                   onApplyProgress25={
                     handleApplyProgress25Percent
                   }
+                  rfiNcrTickets={rfiNcrTickets}
+                  hseData={hseData}
+                  contractorTransactions={contractorTransactions}
+                  legalDocuments={legalDocuments}
+                  onSyncPaidTermsToFinance={handleSyncPaidTermsToFinance}
+                  onAddAuditLog={addAuditLog}
+                  onNavigateTab={setActiveTab}
                 />
               )}
 
@@ -5163,11 +5430,14 @@ export default function App() {
                   transactions={contractorTransactions}
                   paymentTerms={paymentTerms}
                   purchaseOrders={purchaseOrders}
+                  workers={workers}
+                  equipments={equipments}
                   userRole={currentRole}
                   activeUserName={userNameMap[currentRole]}
                   onAddTransaction={handleAddContractorTransaction}
                   onUpdateTransaction={handleUpdateContractorTransaction}
                   onDeleteTransaction={handleDeleteContractorTransaction}
+                  onSyncResourceCosts={handleSyncResourceCosts}
                   onAddAuditLog={addAuditLog}
                   onNavigateTab={(tab) => setActiveTab(tab)}
                 />
@@ -5271,6 +5541,9 @@ export default function App() {
                   onDeleteAllocation={
                     handleDeleteAllocation
                   }
+                  pendingWageSyncCount={resourceCostSyncSummary.workforce.pendingItems.length}
+                  pendingWageSyncAmount={resourceCostSyncSummary.workforce.pendingAmount}
+                  onSyncWorkforceWages={() => handleSyncResourceCosts('workforce')}
                 />
               )}
 
@@ -5298,6 +5571,9 @@ export default function App() {
                   onDeleteEquipment={
                     handleDeleteEquipment
                   }
+                  pendingCostSyncCount={resourceCostSyncSummary.equipment.pendingItems.length}
+                  pendingCostSyncAmount={resourceCostSyncSummary.equipment.pendingAmount}
+                  onSyncEquipmentCosts={() => handleSyncResourceCosts('equipment')}
                 />
               )}
 
@@ -5420,6 +5696,11 @@ export default function App() {
                   initialBastDocumentData={bastDocumentData}
                   onSyncBastInspections={handleSyncBastInspections}
                   onSyncBastDocumentData={handleSyncBastDocumentData}
+                  rfiNcrTickets={rfiNcrTickets}
+                  hseData={hseData}
+                  paymentTerms={paymentTerms}
+                  legalDocuments={legalDocuments}
+                  onNavigateTab={setActiveTab}
                 />
               )}
 
@@ -5855,6 +6136,13 @@ export default function App() {
           }
         />
       )}
+      <ApprovalInboxDrawer
+        isOpen={isApprovalInboxOpen}
+        onClose={() => setIsApprovalInboxOpen(false)}
+        items={approvalInboxItems}
+        currentRole={currentRole}
+        onNavigateTab={setActiveTab}
+      />
       <AppDialogHost />
     </div>
   );

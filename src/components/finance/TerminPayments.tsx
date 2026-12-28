@@ -32,6 +32,19 @@ import {
   DRAFT_CONTRACT_PDF_PATH,
   buildPaymentTermsByScheme,
 } from '../../data/contractTermsData';
+import {
+  ContractorTransaction,
+  HSEDataBundle,
+  LegalDocumentsBundle,
+  RFINCRTicket,
+  ActiveTab,
+} from '../../types';
+import {
+  computeMaintenanceAndBAST2,
+  evaluateGatekeeperStatus,
+  isTermRecordedInFinance,
+} from '../../utils/governanceHelpers';
+import { GatekeeperOverrideModal } from '../common/GatekeeperOverrideModal';
 
 interface TerminPaymentsProps {
   project: ProjectInfo;
@@ -58,6 +71,13 @@ interface TerminPaymentsProps {
   ) => void;
   onSwitchPaymentScheme?: (newTerms: PaymentTerm[], schemeLabel: string) => void;
   onApplyProgress25?: () => void;
+  rfiNcrTickets?: RFINCRTicket[];
+  hseData?: HSEDataBundle;
+  contractorTransactions?: ContractorTransaction[];
+  legalDocuments?: LegalDocumentsBundle;
+  onSyncPaidTermsToFinance?: () => void;
+  onAddAuditLog?: (action: string, details: string) => void;
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
 type CategoryFilter = 'ALL' | PaymentTermType;
@@ -72,6 +92,13 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
   onUpdateTermDetails,
   onSwitchPaymentScheme,
   onApplyProgress25,
+  rfiNcrTickets = [],
+  hseData,
+  contractorTransactions = [],
+  legalDocuments,
+  onSyncPaidTermsToFinance,
+  onAddAuditLog,
+  onNavigateTab,
 }) => {
   const [selectedVoucherTerm, setSelectedVoucherTerm] = useState<PaymentTerm | null>(null);
   const [uploadProofModalTerm, setUploadProofModalTerm] = useState<PaymentTerm | null>(null);
@@ -88,6 +115,28 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
   const [editDueDate, setEditDueDate] = useState('');
   const [editBapRef, setEditBapRef] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [overrideTargetTerm, setOverrideTargetTerm] = useState<PaymentTerm | null>(null);
+
+  const gatekeeper = useMemo(
+    () => evaluateGatekeeperStatus(rfiNcrTickets, hseData),
+    [rfiNcrTickets, hseData]
+  );
+
+  const maintenanceInfo = useMemo(
+    () => computeMaintenanceAndBAST2(project, paymentTerms, legalDocuments),
+    [project, paymentTerms, legalDocuments]
+  );
+
+  const unsyncedPaidTerms = useMemo(
+    () =>
+      paymentTerms.filter(
+        (t) => t.status === 'Dibayar' && !isTermRecordedInFinance(t, contractorTransactions)
+      ),
+    [paymentTerms, contractorTransactions]
+  );
+
+  const canOverrideGatekeeper =
+    userRole === 'Owner' || userRole === 'Direktur' || userRole === 'Konsultan' || userRole === 'Admin';
 
   const inferTermType = (term: PaymentTerm): PaymentTermType => {
     if (term.paymentType) return term.paymentType;
@@ -194,10 +243,17 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
     setUploadProofModalTerm(term);
   };
 
-  const handleApproveTerm = (term: PaymentTerm) => {
+  const executeApproveTerm = (term: PaymentTerm, overrideReason?: string) => {
     const approver = project.director
       ? `${project.director} (Direktur / Owner)`
       : 'HASANUDIN (Direktur / Owner)';
+
+    if (overrideReason) {
+      onAddAuditLog?.(
+        'Override Gatekeeper Termin',
+        `Pencairan ${term.title} disetujui bersyarat oleh ${userRole} dengan alasan: "${overrideReason}". Temuan aktif: ${gatekeeper.summaryItems.join('; ')}.`
+      );
+    }
 
     onUpdateTermStatus(
       term.termNumber,
@@ -207,6 +263,14 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
       approver,
       inferTermType(term)
     );
+  };
+
+  const handleApproveTerm = (term: PaymentTerm) => {
+    if (gatekeeper.hasBlocker) {
+      setOverrideTargetTerm(term);
+      return;
+    }
+    executeApproveTerm(term);
   };
 
   const handleSaveProofUpload = (e: React.FormEvent) => {
@@ -307,6 +371,123 @@ export const TerminPayments: React.FC<TerminPaymentsProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Gatekeeper NCR/K3, Auto Cash-Inflow Sync & BAST-2 Retention Strip */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+        <div
+          className={`p-3.5 rounded-2xl border flex items-start justify-between gap-2.5 ${
+            gatekeeper.hasBlocker
+              ? 'bg-rose-500/10 border-rose-500/35'
+              : 'bg-emerald-500/10 border-emerald-500/30'
+          }`}
+        >
+          <div className="space-y-0.5 min-w-0">
+            <p
+              className={`text-[10px] font-black uppercase ${
+                gatekeeper.hasBlocker
+                  ? 'text-rose-700 dark:text-rose-300'
+                  : 'text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              Gatekeeper Mutu &amp; K3
+            </p>
+            <p className="font-bold text-slate-900 dark:text-white">
+              {gatekeeper.hasBlocker
+                ? `${gatekeeper.criticalNcrCount} NCR Kritis • ${gatekeeper.openIncidentCount} Insiden`
+                : 'Bersih — Siap Pencairan Termin'}
+            </p>
+            <p className="text-[10px] text-slate-500">
+              {gatekeeper.hasBlocker
+                ? 'Pencairan memerlukan alasan override tertulis MK/Owner'
+                : 'Tidak ada temuan NCR kritis atau insiden K3 terbuka'}
+            </p>
+          </div>
+          {gatekeeper.hasBlocker && onNavigateTab && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigateTab(gatekeeper.criticalNcrCount > 0 ? 'rfi-ncr' : 'hse')
+              }
+              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+            >
+              Tinjau
+            </button>
+          )}
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-start justify-between gap-2.5">
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-[10px] font-black uppercase text-sky-700 dark:text-sky-300">
+              Sinkron Kas Masuk Proyek
+            </p>
+            <p className="font-bold text-slate-900 dark:text-white">
+              {unsyncedPaidTerms.length > 0
+                ? `${unsyncedPaidTerms.length} Termin dibayar belum tercatat`
+                : 'Semua Termin dibayar tersinkron'}
+            </p>
+            <p className="text-[10px] text-slate-500">
+              Otomatis masuk kategori Penerimaan Termin Owner
+            </p>
+          </div>
+          {unsyncedPaidTerms.length > 0 && onSyncPaidTermsToFinance ? (
+            <button
+              type="button"
+              onClick={onSyncPaidTermsToFinance}
+              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+            >
+              Sinkron
+            </button>
+          ) : (
+            onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('contractor-finance')}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300 text-[10px] font-bold shrink-0 cursor-pointer"
+              >
+                Kas →
+              </button>
+            )
+          )}
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-start justify-between gap-2.5">
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-[10px] font-black uppercase text-purple-700 dark:text-purple-300">
+              Retensi {maintenanceInfo.retentionPercent}% &amp; BAST-2
+            </p>
+            <p className="font-bold text-slate-900 dark:text-white font-mono">
+              {formatIDR(maintenanceInfo.retentionAmount)}
+            </p>
+            <p className="text-[10px] text-slate-500">
+              Pemeliharaan {maintenanceInfo.maintenanceDays} hr • Target BAST-2: {maintenanceInfo.bast2TargetDate}
+            </p>
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('inspection')}
+              className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+            >
+              BAST
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Gatekeeper Override Modal for Termin Approval */}
+      <GatekeeperOverrideModal
+        isOpen={Boolean(overrideTargetTerm)}
+        actionLabel={overrideTargetTerm ? `Persetujuan Pencairan ${overrideTargetTerm.title}` : 'Persetujuan Termin'}
+        gatekeeper={gatekeeper}
+        canOverride={canOverrideGatekeeper}
+        onClose={() => setOverrideTargetTerm(null)}
+        onConfirmOverride={(reason) => {
+          if (overrideTargetTerm) {
+            executeApproveTerm(overrideTargetTerm, reason);
+          }
+          setOverrideTargetTerm(null);
+        }}
+      />
 
       {/* Scheme Selector: DP + Progres vs Progres Murni */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg space-y-4">

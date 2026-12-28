@@ -342,6 +342,8 @@ export interface EquipmentItem {
   workHoursHM: number;
   lastMaintenance: string;
   notes: string;
+  hourlyRate?: number; // Tarif sewa / operasional per jam HM (Rp)
+  fuelCostPerHM?: number; // Estimasi biaya solar/BBM per jam HM (Rp)
 }
 
 export interface AuditLog {
@@ -667,6 +669,8 @@ export interface ContractorTransaction {
   status: 'Terverifikasi' | 'Menunggu Verifikasi' | 'Draf';
   notes?: string;
   poId?: string; // Relasi opsional ke public.purchase_orders(id)
+  sourceModule?: 'manual' | 'po' | 'workforce' | 'equipment';
+  sourceRefId?: string; // Referensi unik untuk sinkronisasi idempoten
 }
 
 export interface LegalSignatureEntry {

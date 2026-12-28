@@ -47,6 +47,9 @@ interface SidebarProps {
   onLogout?: () => void;
   darkMode?: boolean;
   unreadDocCount?: number;
+  actionBadges?: Partial<
+    Record<ActiveTab, { count: number; title?: string; tone?: 'amber' | 'rose' | 'sky' }>
+  >;
   onOpenQrModal?: () => void;
 }
 
@@ -71,6 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout,
   darkMode = false,
   unreadDocCount = 0,
+  actionBadges,
   onOpenQrModal,
 }) => {
   const [menuSearch, setMenuSearch] = React.useState('');
@@ -226,6 +230,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {unreadDocCount}
                   </span>
                 )}
+                {!(item.id === 'documents' && unreadDocCount > 0) &&
+                  !isRestricted &&
+                  actionBadges?.[item.id] &&
+                  actionBadges[item.id]!.count > 0 && (
+                    <span
+                      className={`ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 leading-none ${
+                        isActive
+                          ? 'bg-white text-slate-900'
+                          : actionBadges[item.id]!.tone === 'rose'
+                          ? 'bg-rose-500 text-white'
+                          : actionBadges[item.id]!.tone === 'sky'
+                          ? 'bg-sky-500 text-white'
+                          : 'bg-amber-500 text-slate-950'
+                      }`}
+                      title={actionBadges[item.id]!.title}
+                    >
+                      {actionBadges[item.id]!.count}
+                    </span>
+                  )}
                 {isRestricted && (
                   <Lock className="ml-auto w-3 h-3 text-amber-500/80 shrink-0" />
                 )}

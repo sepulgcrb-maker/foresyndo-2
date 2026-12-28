@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { EquipmentItem, UserRole, RolePermissions, ProjectInfo } from '../../types';
-import { Truck, Plus, Download, Edit3, Trash2, X } from 'lucide-react';
+import { Truck, Plus, Download, Edit3, Trash2, X, Wallet } from 'lucide-react';
 import { INITIAL_PROJECT_INFO } from '../../data/initialData';
 import { generateEquipmentPDF } from '../../utils/exportEngine';
+import { formatIDR } from '../../utils/calculations';
+import { calculateEquipmentAccruedCost, calculateEquipmentUnitRate } from '../../utils/resourceCostSync';
 import { showToast } from '../common/AppDialogHost';
 
 interface EquipmentMonitoringProps {
@@ -10,6 +12,9 @@ interface EquipmentMonitoringProps {
   project?: ProjectInfo;
   userRole: UserRole;
   permissions?: RolePermissions;
+  pendingCostSyncCount?: number;
+  pendingCostSyncAmount?: number;
+  onSyncEquipmentCosts?: () => void;
   onAddEquipment: (eq: Omit<EquipmentItem, 'id'>) => void;
   onUpdateEquipment?: (eq: EquipmentItem) => void;
   onDeleteEquipment?: (id: string) => void;
@@ -23,6 +28,8 @@ const createEmptyEquipment = (): Omit<EquipmentItem, 'id'> => ({
   workHoursHM: 100,
   lastMaintenance: new Date().toISOString().split('T')[0],
   notes: '',
+  hourlyRate: 0,
+  fuelCostPerHM: 0,
 });
 
 export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
@@ -30,6 +37,9 @@ export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
   project,
   userRole,
   permissions,
+  pendingCostSyncCount = 0,
+  pendingCostSyncAmount = 0,
+  onSyncEquipmentCosts,
   onAddEquipment,
   onUpdateEquipment,
   onDeleteEquipment,
@@ -63,6 +73,8 @@ export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
       workHoursHM: eq.workHoursHM,
       lastMaintenance: eq.lastMaintenance,
       notes: eq.notes || '',
+      hourlyRate: eq.hourlyRate || 0,
+      fuelCostPerHM: eq.fuelCostPerHM || 0,
     });
     setIsModalOpen(true);
   };
@@ -111,6 +123,32 @@ export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
             <Download className="w-4 h-4" /> Unduh PDF
           </button>
 
+          {canEdit && onSyncEquipmentCosts && (
+            <button
+              type="button"
+              onClick={onSyncEquipmentCosts}
+              disabled={pendingCostSyncCount === 0}
+              className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition-all ${
+                pendingCostSyncCount > 0
+                  ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-md shadow-amber-500/20 cursor-pointer'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+              }`}
+              title={
+                pendingCostSyncCount > 0
+                  ? `Catat ${pendingCostSyncCount} biaya alat (${formatIDR(pendingCostSyncAmount)}) ke Keuangan Proyek & EVM`
+                  : 'Semua biaya alat ber-tarif sudah tercatat di Keuangan Proyek'
+              }
+            >
+              <Wallet className="w-4 h-4" />
+              <span>Sinkron Biaya</span>
+              {pendingCostSyncCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-slate-950 text-amber-300 text-[10px] font-black">
+                  {pendingCostSyncCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {canEdit && (
             <button
               onClick={openAddModal}
@@ -158,9 +196,21 @@ export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
                   <span>Jam Kerja (HM):</span>
                   <strong className="text-orange-500">{eq.workHoursHM} Jam HM</strong>
                 </div>
-                <div className="flex justify-between py-1">
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                   <span>Servis Terakhir:</span>
                   <strong className="text-slate-900 dark:text-white">{eq.lastMaintenance}</strong>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
+                  <span>Tarif + BBM / HM:</span>
+                  <strong className="text-slate-900 dark:text-white font-mono">
+                    {calculateEquipmentUnitRate(eq) > 0 ? formatIDR(calculateEquipmentUnitRate(eq)) : 'Belum diatur'}
+                  </strong>
+                </div>
+                <div className="flex justify-between py-1">
+                  <span>Akumulasi Biaya:</span>
+                  <strong className="text-emerald-600 dark:text-emerald-400 font-mono">
+                    {calculateEquipmentAccruedCost(eq) > 0 ? formatIDR(calculateEquipmentAccruedCost(eq)) : '-'}
+                  </strong>
                 </div>
               </div>
             </div>
@@ -272,6 +322,33 @@ export const EquipmentMonitoring: React.FC<EquipmentMonitoringProps> = ({
                     type="date"
                     value={newEq.lastMaintenance}
                     onChange={(e) => setNewEq({ ...newEq, lastMaintenance: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Tarif Sewa / HM (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={5000}
+                    placeholder="Contoh: 350000"
+                    value={newEq.hourlyRate || 0}
+                    onChange={(e) => setNewEq({ ...newEq, hourlyRate: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">BBM / Solar / HM (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={5000}
+                    placeholder="Contoh: 120000"
+                    value={newEq.fuelCostPerHM || 0}
+                    onChange={(e) => setNewEq({ ...newEq, fuelCostPerHM: parseFloat(e.target.value) || 0 })}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
                   />
                 </div>

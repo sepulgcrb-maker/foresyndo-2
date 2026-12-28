@@ -39,19 +39,28 @@ import {
   PaymentTerm,
   UserRole,
   ActiveTab,
+  WorkerItem,
+  EquipmentItem,
 } from '../../types';
 import { formatIDR } from '../../utils/calculations';
+import {
+  computeResourceCostSyncSummary,
+  ResourceSyncSource,
+} from '../../utils/resourceCostSync';
 
 interface ContractorFinanceProps {
   project: ProjectInfo;
   transactions: ContractorTransaction[];
   paymentTerms: PaymentTerm[];
   purchaseOrders?: SupplierPurchaseOrder[];
+  workers?: WorkerItem[];
+  equipments?: EquipmentItem[];
   userRole: UserRole;
   activeUserName: string;
   onAddTransaction: (trx: ContractorTransaction) => void;
   onUpdateTransaction: (trx: ContractorTransaction) => void;
   onDeleteTransaction: (id: string) => void;
+  onSyncResourceCosts?: (source?: ResourceSyncSource) => void;
   onAddAuditLog?: (action: string, details: string) => void;
   onNavigateTab?: (tab: ActiveTab) => void;
 }
@@ -72,11 +81,14 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
   transactions,
   paymentTerms,
   purchaseOrders = [],
+  workers = [],
+  equipments = [],
   userRole,
   activeUserName,
   onAddTransaction,
   onUpdateTransaction,
   onDeleteTransaction,
+  onSyncResourceCosts,
   onAddAuditLog,
   onNavigateTab,
 }) => {
@@ -85,8 +97,14 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isTrxModalOpen, setIsTrxModalOpen] = useState(false);
+  const [isSyncPreviewOpen, setIsSyncPreviewOpen] = useState(false);
   const [editingTrx, setEditingTrx] = useState<ContractorTransaction | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<ContractorTransaction | null>(null);
+
+  const syncSummary = useMemo(
+    () => computeResourceCostSyncSummary(workers, equipments, purchaseOrders, transactions),
+    [workers, equipments, purchaseOrders, transactions]
+  );
 
   // Form states
   const [trxType, setTrxType] = useState<ContractorTransactionType>('Pengeluaran');
@@ -321,6 +339,169 @@ export const ContractorFinance: React.FC<ContractorFinanceProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Resource Cost Auto-Sync Banner (Workforce, Equipment & PO -> Keuangan & EVM) */}
+      {(syncSummary.totalPendingCount > 0 || syncSummary.po.unpaidCount > 0) && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-sky-500/10 border border-amber-500/35 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black uppercase">
+                <AlertCircle className="w-3 h-3" /> Sinkronisasi Biaya Sumber Daya ke EVM
+              </span>
+              {syncSummary.totalPendingCount > 0 && (
+                <span className="text-xs font-black text-slate-900 dark:text-white font-mono">
+                  {formatIDR(syncSummary.totalPendingAmount)} siap dicatat ({syncSummary.totalPendingCount} item)
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              <span>
+                Upah Pekerja: <strong className="font-mono">{formatIDR(syncSummary.workforce.pendingAmount)}</strong> ({syncSummary.workforce.pendingItems.length})
+              </span>
+              <span>
+                Alat Berat &amp; BBM: <strong className="font-mono">{formatIDR(syncSummary.equipment.pendingAmount)}</strong> ({syncSummary.equipment.pendingItems.length})
+              </span>
+              <span>
+                PO Supplier (DP/Lunas): <strong className="font-mono">{formatIDR(syncSummary.po.pendingAmount)}</strong> ({syncSummary.po.pendingItems.length})
+              </span>
+              {syncSummary.po.unpaidCount > 0 && (
+                <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                  • {syncSummary.po.unpaidCount} PO belum lunas ({formatIDR(syncSummary.po.unpaidTotal)})
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {syncSummary.totalPendingCount > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsSyncPreviewOpen(true)}
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Lihat Rincian
+                </button>
+                {onSyncResourceCosts && (
+                  <button
+                    type="button"
+                    onClick={() => onSyncResourceCosts()}
+                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    Sinkronisasi Semua
+                  </button>
+                )}
+              </>
+            )}
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('scurve')}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Lihat EVM →
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Sync Preview Modal */}
+      {isSyncPreviewOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  Rincian Biaya Sumber Daya Siap Disinkronkan
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Seluruh pencatatan bersifat idempoten sehingga tidak akan terjadi pencatatan ganda.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSyncPreviewOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-2.5 flex-1">
+              {syncSummary.allPendingItems.map((item) => (
+                <div
+                  key={item.key}
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                          item.source === 'workforce'
+                            ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400'
+                            : item.source === 'equipment'
+                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                            : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                        }`}
+                      >
+                        {item.source === 'workforce' ? 'Tenaga Kerja' : item.source === 'equipment' ? 'Alat Berat' : 'PO Supplier'}
+                      </span>
+                      <p className="font-bold text-slate-900 dark:text-white truncate">{item.label}</p>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{item.detailText}</p>
+                  </div>
+                  <p className="font-mono font-black text-rose-600 dark:text-rose-400 shrink-0">
+                    {formatIDR(item.amount)}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900">
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                Total akan dicatat ke AC EVM: <span className="font-mono text-rose-600 dark:text-rose-400">{formatIDR(syncSummary.totalPendingAmount)}</span>
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {onSyncResourceCosts && syncSummary.workforce.pendingItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSyncResourceCosts('workforce');
+                      setIsSyncPreviewOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Upah Saja
+                  </button>
+                )}
+                {onSyncResourceCosts && syncSummary.equipment.pendingItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSyncResourceCosts('equipment');
+                      setIsSyncPreviewOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold cursor-pointer"
+                  >
+                    Alat Saja
+                  </button>
+                )}
+                {onSyncResourceCosts && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSyncResourceCosts();
+                      setIsSyncPreviewOpen(false);
+                    }}
+                    className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    Sinkronisasi Semua
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main KPI Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
